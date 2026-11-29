@@ -9,6 +9,8 @@ pub enum Error {
     NotInWorkspace(PathBuf),
     #[error("repo {0} is not in the mirror manifest")]
     UnknownRepo(String),
+    #[error("template {0} not found")]
+    UnknownTemplate(String),
     #[error("invalid {kind} {value:?}: {reason}")]
     Invalid {
         kind: &'static str,

@@ -13,7 +13,9 @@ mod error;
 #[allow(dead_code)] // ok/path_arg are used by the workspace slice
 mod git;
 mod mirror;
+mod template;
 
 pub use config::{MirrorRepo, RepoKind, WorkspaceRepo};
 pub use error::{Error, Result};
 pub use mirror::{AddRepo, Init, Mirror, ScanReport};
+pub use template::Template;
