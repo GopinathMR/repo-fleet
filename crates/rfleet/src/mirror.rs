@@ -6,7 +6,7 @@ use crate::config::{self, manifest_path, workspace_path, Manifest, MirrorRepo, W
 use crate::discover::{self, Found};
 use crate::error::check_name;
 use crate::mirror_status::{classify_mirror, origin_short, MirrorStatus};
-use crate::{git, Error, Result};
+use crate::{git, Error, GitReport, Result};
 
 /// The mirror: one clone of every repo plus `.rfleet/manifest.toml`.
 ///
@@ -155,6 +155,21 @@ impl Mirror {
                 }
             })
             .collect()
+    }
+
+    /// Run `git {args}` in every clone, in manifest order. See [`crate::Workspace::git`].
+    pub fn git<F: FnMut(&str)>(&self, args: &[String], before: F) -> Result<GitReport> {
+        let dirs = self
+            .manifest
+            .repo
+            .iter()
+            .map(|r| (r.name.clone(), self.repo_dir(&r.name)));
+        let (ok, failed) = git::each(dirs, args, before)?;
+        Ok(GitReport {
+            ok,
+            failed,
+            skipped_links: vec![],
+        })
     }
 
     fn mirror_status(&self, repo: &MirrorRepo) -> Result<MirrorStatus> {

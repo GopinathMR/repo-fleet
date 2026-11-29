@@ -53,6 +53,12 @@ pub enum MirrorCmd {
         #[arg(short = 'l')]
         long: bool,
     },
+    /// Run a git command in each mirror repo
+    Git {
+        /// The git command and its arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
+        args: Vec<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -240,6 +246,16 @@ mod tests {
         };
         assert!(!include_links);
         assert_eq!(args, ["log", "--oneline", "-3"]);
+    }
+
+    #[test]
+    fn mirror_git_keeps_hyphenated_args_and_needs_one() {
+        let cli = Cli::try_parse_from(["rfleet", "mirror", "git", "log", "-3"]).unwrap();
+        let Command::Mirror(MirrorCmd::Git { args }) = cli.command else {
+            panic!("expected mirror git");
+        };
+        assert_eq!(args, ["log", "-3"]);
+        assert!(Cli::try_parse_from(["rfleet", "mirror", "git"]).is_err());
     }
 
     #[test]

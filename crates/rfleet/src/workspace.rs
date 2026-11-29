@@ -201,25 +201,18 @@ impl Workspace {
         &self,
         args: &[String],
         include_links: bool,
-        mut before: F,
+        before: F,
     ) -> Result<GitReport> {
-        let args: Vec<&str> = args.iter().map(String::as_str).collect();
         let mut report = GitReport::default();
+        let mut dirs = vec![];
         for repo in &self.file.repo {
             if repo.kind == RepoKind::Symlink && !include_links {
                 report.skipped_links.push(repo.name.clone());
-                continue;
-            }
-            before(&repo.name);
-            let status = git::command(&self.repo_path(&repo.name), &args)
-                .stdin(std::process::Stdio::inherit())
-                .status()?;
-            if status.success() {
-                report.ok.push(repo.name.clone());
             } else {
-                report.failed.push(repo.name.clone());
+                dirs.push((repo.name.clone(), self.repo_path(&repo.name)));
             }
         }
+        (report.ok, report.failed) = git::each(dirs, args, before)?;
         Ok(report)
     }
 

@@ -170,3 +170,30 @@ fn repo_states_keep_going_after_fetch_failure() {
     assert!(states[0].error.as_deref().unwrap().contains("fetch"));
     assert_eq!(states[1].status, MirrorStatus::UpToDate);
 }
+
+#[test]
+fn git_runs_in_every_clone_and_keeps_going() {
+    let fx = Fixture::new();
+    let (api, web) = (fx.remote("api"), fx.remote("web"));
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&api).unwrap();
+    mirror.add_repo(&web).unwrap();
+    commit_file(&fx.seed("web"), "new.txt", "x", "upstream");
+    git(&fx.seed("web"), &["push", "-q", "origin", "main"]);
+
+    let mut seen = vec![];
+    let args = ["pull", "-q", "origin", "main"].map(String::from);
+    let report = mirror.git(&args, |r| seen.push(r.to_string())).unwrap();
+    assert_eq!(seen, ["api", "web"]);
+    assert_eq!((report.ok.len(), report.failed.len()), (2, 0));
+    assert!(fx.mirror_dir().join("web/new.txt").exists());
+
+    // A branch that exists only in web: api fails, web still runs.
+    git(&fx.mirror_dir().join("web"), &["branch", "only-web"]);
+    let args = ["rev-parse", "--verify", "-q", "only-web"].map(String::from);
+    let report = mirror.git(&args, |_| {}).unwrap();
+    assert_eq!(
+        (report.ok, report.failed),
+        (vec!["web".into()], vec!["api".into()])
+    );
+}

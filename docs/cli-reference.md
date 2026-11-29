@@ -12,7 +12,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
 - [Concepts](#concepts)
 - [Global options](#global-options)
 - [Output and exit codes](#output-and-exit-codes)
-- [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls)
+- [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls), [git](#rfleet-mirror-git)
 - [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
   [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
 - [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
@@ -142,6 +142,26 @@ rfleet mirror ls [-l]
   | `fetch-failed` | The fetch (or a later git call) failed; git's error goes to stderr as `{repo}: …` |
 
 - With any `fetch-failed` repo, the other repos are still listed and the exit code is `1`.
+
+### `rfleet mirror git`
+
+Run a git command in each mirror repo
+
+```
+rfleet mirror git <ARGS>...
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<ARGS>...` | The git command and its arguments |
+
+- Runs `git {ARGS}` in each mirror clone, in manifest order. A `== {repo} ==` header goes to
+  stderr first, and git's own output, prompts and stdin pass straight through.
+- Every argument goes to git, hyphens included: `rfleet mirror git log --oneline -3`.
+- `rfleet mirror git pull origin main` brings every clone up to date. Workspace symlinks point
+  at these clones, so every workspace sees the change.
+- Keeps going after a failure, then prints `git failed in: {repos}` and exits `1`. With no
+  arguments it is a usage error (exit `2`).
 
 ## template
 

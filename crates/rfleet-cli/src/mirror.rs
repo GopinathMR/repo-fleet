@@ -64,6 +64,14 @@ pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
+        MirrorCmd::Git { args } => {
+            let mirror = Mirror::discover(cwd()?)?;
+            let report = mirror.git(&args, |repo| eprintln!("== {repo} =="))?;
+            if !report.failed.is_empty() {
+                eprintln!("git failed in: {}", report.failed.join(", "));
+                return Ok(ExitCode::FAILURE);
+            }
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

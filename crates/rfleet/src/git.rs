@@ -1,6 +1,6 @@
 //! Thin wrapper over the `git` executable. The only module that spawns processes.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::{Error, Result};
@@ -46,4 +46,25 @@ pub(crate) fn path_arg(path: &Path) -> Result<&str> {
         value: path.display().to_string(),
         reason: "must be valid UTF-8",
     })
+}
+
+/// Run `git {args}` in each `(name, dir)`, streaming git's output and stdin. `before` is
+/// called with each name first. Keeps going after a failure. Returns `(ok, failed)` names.
+pub(crate) fn each<F: FnMut(&str)>(
+    dirs: impl IntoIterator<Item = (String, PathBuf)>,
+    args: &[String],
+    mut before: F,
+) -> Result<(Vec<String>, Vec<String>)> {
+    let args: Vec<&str> = args.iter().map(String::as_str).collect();
+    let (mut ok, mut failed) = (vec![], vec![]);
+    for (name, dir) in dirs {
+        before(&name);
+        let status = command(&dir, &args).stdin(Stdio::inherit()).status()?;
+        if status.success() {
+            ok.push(name);
+        } else {
+            failed.push(name);
+        }
+    }
+    Ok((ok, failed))
 }
