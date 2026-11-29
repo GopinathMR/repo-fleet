@@ -1,0 +1,39 @@
+use std::path::PathBuf;
+
+/// Every failure the library can report.
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("no .rfleet/manifest.toml found in {} or any parent", .0.display())]
+    NotInMirror(PathBuf),
+    #[error("no .rfleet/workspace.toml found in {} or any parent", .0.display())]
+    NotInWorkspace(PathBuf),
+    #[error("repo {0} is not in the mirror manifest")]
+    UnknownRepo(String),
+    #[error("invalid {kind} {value:?}: {reason}")]
+    Invalid {
+        kind: &'static str,
+        value: String,
+        reason: &'static str,
+    },
+    #[error("`git {args}` failed: {stderr}")]
+    Git { args: String, stderr: String },
+    #[error("{}: {msg}", path.display())]
+    Config { path: PathBuf, msg: String },
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// Reject names that would escape their directory (`..`, `a/b`) or be empty.
+pub(crate) fn check_name(kind: &'static str, value: &str) -> Result<()> {
+    let bad = value.is_empty() || value == "." || value == ".." || value.contains(['/', '\\']);
+    if bad {
+        return Err(Error::Invalid {
+            kind,
+            value: value.into(),
+            reason: "must be a plain name with no path separators",
+        });
+    }
+    Ok(())
+}

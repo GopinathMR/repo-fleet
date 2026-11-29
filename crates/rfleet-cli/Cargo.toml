@@ -1,0 +1,23 @@
+[package]
+name = "rfleet-cli"
+description = "rfleet command-line tool"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[[bin]]
+name = "rfleet"
+path = "src/main.rs"
+
+[dependencies]
+rfleet = { workspace = true }
+clap = { workspace = true }
+clap_complete = { workspace = true }
+anyhow = { workspace = true }
+log = { workspace = true }
+env_logger = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
