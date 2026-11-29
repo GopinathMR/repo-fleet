@@ -4,7 +4,7 @@ use std::fs;
 use std::path::Path;
 
 use common::{commit_file, git, Fixture};
-use rfleet::{Error, Force, Mirror, Mode, RemoveWorkspace, RepoKind, Status, Workspace};
+use rfleet::{Error, Force, Mirror, Mode, RemoveWorkspace, RepoKind, Reset, Status, Workspace};
 
 /// Workspace `feat` with `api` as a worktree and `web` as a symlink.
 fn setup(fx: &Fixture) -> Workspace {
@@ -161,7 +161,7 @@ fn unmerged_work_blocks_removal_unless_forced() {
 }
 
 #[test]
-fn reset_repo_goes_back_to_symlink_and_keeps_branch() {
+fn forced_reset_keeps_branch_and_edit_resumes_it() {
     let fx = Fixture::new();
     let mut ws = setup(&fx);
     commit_file(&wt(&ws), "f.txt", "1", "work");
@@ -174,14 +174,84 @@ fn reset_repo_goes_back_to_symlink_and_keeps_branch() {
     ));
     assert!(!wt(&ws).is_symlink());
 
-    ws.reset_repo(&state, Force::Yes).unwrap();
+    assert_eq!(
+        ws.reset_repo(&state, Force::Yes).unwrap(),
+        Reset::BranchKept
+    );
     assert!(wt(&ws).is_symlink());
     assert_eq!(ws.repos()[0].kind, RepoKind::Symlink);
+    assert!(ws.repos()[0].kept_branch);
     assert!(local_has_branch(&fx, "api", "feat") && remote_has_branch(&fx, "api", "feat"));
 
-    // Editing again picks the branch back up.
+    // The workspace that kept the branch resumes it, commits intact.
     ws.edit("api").unwrap();
     assert!(wt(&ws).join("f.txt").exists());
+    assert!(!ws.repos()[0].kept_branch);
+
+    // Once merged, reset cleans the branch up like any other.
+    squash_merge_upstream(&fx, "api", "feat");
+    let state = ws.repo_state("api").unwrap();
+    assert_eq!(
+        ws.reset_repo(&state, Force::No).unwrap(),
+        Reset::BranchDeleted
+    );
+    assert!(!local_has_branch(&fx, "api", "feat") && !remote_has_branch(&fx, "api", "feat"));
+}
+
+#[test]
+fn merged_reset_deletes_branch_and_name_is_reusable() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    let state = ws.repo_state("api").unwrap(); // nothing committed: merged
+    assert_eq!(
+        ws.reset_repo(&state, Force::No).unwrap(),
+        Reset::BranchDeleted
+    );
+    assert!(!local_has_branch(&fx, "api", "feat"));
+
+    ws.edit("api").unwrap();
+    let main = git(&fx.mirror_dir().join("api"), &["rev-parse", "origin/main"]);
+    assert_eq!(git(&wt(&ws), &["rev-parse", "HEAD"]), main);
+}
+
+#[test]
+fn removing_a_kept_branch_symlink_leaves_branch_and_new_workspace_refuses_it() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    commit_file(&wt(&ws), "f.txt", "1", "work");
+    let state = ws.repo_state("api").unwrap();
+    ws.reset_repo(&state, Force::Yes).unwrap();
+
+    let states = ws.repo_states().unwrap();
+    assert!(states[0].kept_branch && states[0].status == Status::Clean);
+    let mirror = ws.mirror().clone();
+    ws.remove(&states, Force::No).unwrap();
+    assert!(local_has_branch(&fx, "api", "feat"), "kept branch survives");
+
+    let mut again = mirror.init_workspace("feat").unwrap().into_inner();
+    assert!(matches!(
+        again.add_repo("api", Mode::Edit),
+        Err(Error::BranchExists {
+            where_: "locally",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn reset_all_reports_kept_branches() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    ws.edit("web").unwrap();
+    commit_file(&ws.dir().join("web"), "f.txt", "1", "work");
+
+    let states = ws.repo_states().unwrap();
+    let report = ws.reset(&states, Force::Yes).unwrap();
+    assert_eq!(
+        (report.reset, report.kept),
+        (vec!["api".into(), "web".into()], vec!["web".into()])
+    );
+    assert!(!local_has_branch(&fx, "api", "feat") && local_has_branch(&fx, "web", "feat"));
 }
 
 #[test]

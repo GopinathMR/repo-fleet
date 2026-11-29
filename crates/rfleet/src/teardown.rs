@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use crate::config::{RepoKind, DIR};
 use crate::status::{classify, RepoFacts, Status};
-use crate::workspace::Workspace;
+use crate::workspace::{branch_exists, Workspace};
 use crate::{git, Error, Result};
 
 /// A repo's status, resolved once. Pass it to [`Workspace::remove_repo`] or
@@ -19,6 +19,9 @@ pub struct RepoState {
     pub status: Status,
     /// What removing the repo would discard. Empty when `status` is removable.
     pub losses: Losses,
+    /// A symlink whose `{workspace}` branch a forced reset kept. Removing the repo leaves
+    /// that branch in place.
+    pub kept_branch: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -35,9 +38,23 @@ pub enum Force {
     Yes,
 }
 
+/// What [`Workspace::reset_repo`] did with the repo's branch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reset {
+    /// Merged: the branch is gone locally and on origin.
+    BranchDeleted,
+    /// Forced over unmerged work: the branch stays, and `edit` can resume it.
+    BranchKept,
+    /// Already a symlink.
+    Unchanged,
+}
+
 #[derive(Debug, Default)]
 pub struct ResetReport {
+    /// Every repo turned back into a symlink.
     pub reset: Vec<String>,
+    /// The subset of `reset` whose branch was kept (forced over unmerged work).
+    pub kept: Vec<String>,
     pub skipped: Vec<(String, Status)>,
 }
 
@@ -51,14 +68,15 @@ pub enum RemoveWorkspace {
 impl Workspace {
     /// Fetch `origin` and classify one repo. Symlinks are [`Status::Clean`] with no git calls.
     pub fn repo_state(&self, name: &str) -> Result<RepoState> {
-        let kind = self.entry(name)?.kind;
-        let path = self.repo_path(name);
+        let entry = self.entry(name)?;
+        let kind = entry.kind;
         let mut state = RepoState {
             name: name.into(),
             kind,
-            path,
+            path: self.repo_path(name),
             status: Status::Clean,
             losses: Losses::default(),
+            kept_branch: entry.kept_branch,
         };
         if kind == RepoKind::Symlink {
             return Ok(state);
@@ -99,7 +117,8 @@ impl Workspace {
             .collect()
     }
 
-    /// Remove a repo. Worktrees also lose their branch, locally and on origin.
+    /// Remove a repo. Worktrees also lose their branch, locally and on origin. A symlink
+    /// with [`RepoState::kept_branch`] leaves its branch alone.
     /// Without force, a non-removable `state` → [`Error::Unmerged`] and nothing changes.
     pub fn remove_repo(&mut self, state: &RepoState, force: Force) -> Result<()> {
         if force == Force::No && !state.status.removable() {
@@ -114,44 +133,34 @@ impl Workspace {
             }
             RepoKind::Worktree => {
                 self.remove_worktree(state)?;
-                let repo = self.mirror().repo(&state.name)?.clone();
-                let branch = self.branch_for(&repo)?.to_string();
-                let src = self.mirror().repo_dir(&state.name);
-                if git::ok(
-                    &src,
-                    &[
-                        "rev-parse",
-                        "--verify",
-                        "--quiet",
-                        &format!("refs/heads/{branch}"),
-                    ],
-                ) {
-                    git::run(&src, &["branch", "-D", &branch])?;
-                }
-                // Already deleted on origin (e.g. GitHub's auto-delete after merge) is fine.
-                if git::ok(
-                    &src,
-                    &["ls-remote", "--exit-code", "--heads", "origin", &branch],
-                ) {
-                    git::run(&src, &["push", "origin", "--delete", &branch])?;
-                }
+                self.delete_branch(&state.name)?;
             }
         }
         self.drop_entry(&state.name)
     }
 
-    /// Turn a worktree back into a symlink, keeping its branch. Without force, only
-    /// [`Status::CleanWorktree`] passes. Symlinks are left as they are.
-    pub fn reset_repo(&mut self, state: &RepoState, force: Force) -> Result<()> {
+    /// Turn a worktree back into a symlink. Without force, only [`Status::CleanWorktree`]
+    /// passes, and its merged branch is deleted locally and on origin. With force over
+    /// unmerged work, the branch is kept so `edit` can resume it.
+    pub fn reset_repo(&mut self, state: &RepoState, force: Force) -> Result<Reset> {
         if state.kind == RepoKind::Symlink {
-            return Ok(());
+            return Ok(Reset::Unchanged);
         }
-        if force == Force::No && !state.status.resettable() {
+        let merged = state.status.resettable();
+        if force == Force::No && !merged {
             return Err(unmerged(state));
         }
         self.remove_worktree(state)?;
+        if merged {
+            self.delete_branch(&state.name)?;
+        }
         self.link(&state.name)?;
-        self.set_kind(&state.name, RepoKind::Symlink)
+        self.set_kind(&state.name, RepoKind::Symlink, !merged)?;
+        Ok(if merged {
+            Reset::BranchDeleted
+        } else {
+            Reset::BranchKept
+        })
     }
 
     /// Reset every worktree in `states` that passes the guard (all of them with force).
@@ -159,7 +168,9 @@ impl Workspace {
         let mut report = ResetReport::default();
         for state in states.iter().filter(|s| s.kind == RepoKind::Worktree) {
             if force == Force::Yes || state.status.resettable() {
-                self.reset_repo(state, force)?;
+                if self.reset_repo(state, force)? == Reset::BranchKept {
+                    report.kept.push(state.name.clone());
+                }
                 report.reset.push(state.name.clone());
             } else {
                 report.skipped.push((state.name.clone(), state.status));
@@ -196,6 +207,24 @@ impl Workspace {
             Ok(()) => RemoveWorkspace::Removed,
             Err(_) => RemoveWorkspace::LeftoverFiles(self.dir().to_path_buf()),
         })
+    }
+
+    /// Delete branch `{workspace}` in the mirror clone and on origin, whichever exist.
+    /// Already deleted on origin (e.g. GitHub's auto-delete after merge) is fine.
+    fn delete_branch(&self, name: &str) -> Result<()> {
+        let repo = self.mirror().repo(name)?.clone();
+        let branch = self.branch_for(&repo)?.to_string();
+        let src = self.mirror().repo_dir(name);
+        if branch_exists(&src, &branch).0 {
+            git::run(&src, &["branch", "-D", &branch])?;
+        }
+        if git::ok(
+            &src,
+            &["ls-remote", "--exit-code", "--heads", "origin", &branch],
+        ) {
+            git::run(&src, &["push", "origin", "--delete", &branch])?;
+        }
+        Ok(())
     }
 
     fn remove_worktree(&self, state: &RepoState) -> Result<()> {

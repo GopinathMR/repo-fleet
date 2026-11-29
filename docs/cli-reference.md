@@ -274,9 +274,15 @@ rfleet workspace edit <REPO>
 |-------------------|-------------|
 | `<REPO>` | Repo name in this workspace |
 
-- Fetches `origin`. If the branch `{workspace}` already exists locally, it is checked out.
-  Otherwise it is created from `origin/{default branch}` with `--no-track`, so a later
-  `git push -u origin {workspace}` goes to its own branch and not to the default.
+- Fetches `origin` with `--prune`, so a branch GitHub deleted after a merge no longer counts.
+- If branch `{workspace}` exists on neither side, it is created from `origin/{default branch}`
+  with `--no-track`, so a later `git push -u origin {workspace}` goes to its own branch and not
+  to the default.
+- If the branch already exists, locally or on origin, the command is refused:
+  `branch feat already exists locally in api; delete it or use another workspace name`. The one
+  exception is a branch this workspace's own forced `reset-repo` kept (marked
+  `kept_branch = true` in `workspace.toml`). That branch is reused with its commits, locally
+  if it is there and from `origin/{workspace}` otherwise.
 - If the worktree can't be created, the symlink is put back.
 - Refused when the workspace name equals the repo's default branch (e.g. a workspace named
   `main`). Teardown deletes the workspace branch, so this keeps it away from `main`.
@@ -370,6 +376,9 @@ rfleet workspace rm-repo <REPO> [--force | --dry-run]
 - For a worktree, rfleet removes the worktree, deletes the local `{workspace}` branch in the
   mirror clone, and deletes `origin/{workspace}` if it still exists. A branch GitHub already
   auto-deleted is fine. The entry is then dropped from `workspace.toml`.
+- A symlink whose branch a forced `reset-repo` kept keeps that branch, locally and on origin,
+  and stderr says `{repo}: branch {workspace} kept (unmerged work)`. A new workspace with the
+  same name refuses to reuse it.
 - Without `--force`, a status other than `clean` or `clean-worktree` is refused with
   `{repo} is {status}; pass --force to discard its changes` and nothing changes.
 - With `--force` on such a repo, rfleet first prints what will be lost, then removes it:
@@ -384,7 +393,7 @@ rfleet workspace rm-repo <REPO> [--force | --dry-run]
 
 ### `rfleet workspace reset-repo`
 
-Turn a worktree repo back into a symlink (keeps its branch)
+Turn a worktree repo back into a symlink (deletes its branch once merged)
 
 ```
 rfleet workspace reset-repo <REPO> [--force]
@@ -395,13 +404,15 @@ rfleet workspace reset-repo <REPO> [--force]
 | `<REPO>` | Repo name in this workspace |
 | `--force` | Reset even if it has uncommitted or unmerged work (discards it) |
 
-- Removes the worktree and links the repo back to the mirror. The `{workspace}` branch stays,
-  locally and on `origin`, so `workspace edit` later picks it up again.
-- Without `--force`, only `clean-worktree` passes. Anything else is refused and nothing changes.
-  With `--force`, rfleet prints the same loss warning as `rm-repo`. Uncommitted changes are
-  lost; committed work stays on the branch.
+- Removes the worktree and links the repo back to the mirror.
+- Without `--force`, only `clean-worktree` passes, and its merged `{workspace}` branch is
+  deleted locally and on `origin`. Anything else is refused and nothing changes.
+- With `--force` on unmerged work, rfleet prints the same loss warning as `rm-repo`.
+  Uncommitted changes are lost, but the branch is kept, locally and on `origin`, and the repo is
+  marked `kept_branch = true`. A later `workspace edit` in this workspace resumes it.
 - A symlink repo is left as it is.
-- stderr: `{repo}: back to symlink (branch kept)`.
+- stderr: `{repo}: back to symlink (merged branch {workspace} deleted)` or
+  `{repo}: back to symlink (branch {workspace} kept)`.
 
 ### `rfleet workspace reset`
 
@@ -418,7 +429,8 @@ rfleet workspace reset [--force]
 - Runs [`reset-repo`](#rfleet-workspace-reset-repo) on every worktree repo.
 - Without `--force`, repos that aren't `clean-worktree` are skipped, not refused. The rest are
   still reset, and the exit code is `1` if any repo was skipped.
-- stderr: `{repo}: back to symlink (branch kept)` and
+- Each reset repo follows the `reset-repo` branch rules.
+- stderr: one `reset-repo` line per reset repo, and
   `{repo}: left as worktree ({status}); pass --force to reset`.
 
 ### `rfleet workspace rm`
@@ -438,6 +450,8 @@ rfleet workspace rm [--force]
 - Then removes every repo as `rm-repo` does, deletes `.rfleet/`, and removes the workspace
   directory only if it is empty. Files rfleet didn't create are never deleted.
 - With `--force`, the loss warning is printed for each repo that isn't removable.
+- Kept branches survive, as with `rm-repo`, and are listed as
+  `{repo}: branch {workspace} kept (unmerged work)`.
 - stderr: `removed workspace`, or
   `removed all repos; kept {dir} because it holds other files`.
 
@@ -513,4 +527,9 @@ manifest_dir = "/Users/me/src/mirror"
 [[repo]]
 name = "api"
 type = "worktree"   # or "symlink"
+
+[[repo]]
+name = "web"
+type = "symlink"
+kept_branch = true  # only after a forced reset-repo; omitted otherwise
 ```

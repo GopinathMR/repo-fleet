@@ -30,6 +30,6 @@ pub use error::{Error, Result};
 pub use mirror::{AddRepo, Init, Mirror, MirrorRepoState, ScanReport};
 pub use mirror_status::{origin_short, MirrorStatus};
 pub use status::Status;
-pub use teardown::{Force, Losses, RemoveWorkspace, RepoState, ResetReport};
+pub use teardown::{Force, Losses, RemoveWorkspace, RepoState, Reset, ResetReport};
 pub use template::Template;
 pub use workspace::{Added, GitReport, Mode, Workspace};

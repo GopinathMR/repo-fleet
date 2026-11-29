@@ -1,6 +1,6 @@
 use std::process::ExitCode;
 
-use rfleet::{Added, Force, Mirror, Mode, RemoveWorkspace, RepoKind, RepoState, Workspace};
+use rfleet::{Added, Force, Mirror, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
 
 use crate::cli::WorkspaceCmd;
 use crate::{cwd, print_table};
@@ -80,6 +80,7 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                 warn_losses(&state);
             }
             ws.remove_repo(&state, force_of(force))?;
+            note_kept(&ws, &state);
             eprintln!("removed {repo}");
         }
         WorkspaceCmd::ResetRepo { repo, force } => {
@@ -87,8 +88,10 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
             if force && !state.status.resettable() {
                 warn_losses(&state);
             }
-            ws.reset_repo(&state, force_of(force))?;
-            eprintln!("{repo}: back to symlink (branch kept)");
+            let reset = ws.reset_repo(&state, force_of(force))?;
+            if reset != Reset::Unchanged {
+                eprintln!("{repo}: {}", reset_msg(&ws, reset));
+            }
         }
         WorkspaceCmd::Reset { force } => {
             let states = ws.repo_states()?;
@@ -100,7 +103,12 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
             }
             let report = ws.reset(&states, force_of(force))?;
             for name in &report.reset {
-                eprintln!("{name}: back to symlink (branch kept)");
+                let reset = if report.kept.contains(name) {
+                    Reset::BranchKept
+                } else {
+                    Reset::BranchDeleted
+                };
+                eprintln!("{name}: {}", reset_msg(&ws, reset));
             }
             for (name, status) in &report.skipped {
                 eprintln!("{name}: left as worktree ({status}); pass --force to reset");
@@ -115,6 +123,8 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                     .filter(|s| !s.status.removable())
                     .for_each(warn_losses);
             }
+            let name = ws.name().to_string();
+            let kept: Vec<_> = states.iter().filter(|s| s.kept_branch).collect();
             match ws.remove(&states, force_of(force))? {
                 RemoveWorkspace::Removed => eprintln!("removed workspace"),
                 RemoveWorkspace::LeftoverFiles(dir) => eprintln!(
@@ -122,9 +132,26 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                     dir.display()
                 ),
             }
+            for s in kept {
+                eprintln!("{}: branch {name} kept (unmerged work)", s.name);
+            }
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn reset_msg(ws: &Workspace, reset: Reset) -> String {
+    match reset {
+        Reset::BranchKept => format!("back to symlink (branch {} kept)", ws.name()),
+        _ => format!("back to symlink (merged branch {} deleted)", ws.name()),
+    }
+}
+
+/// After removing a symlink whose branch a forced reset kept.
+fn note_kept(ws: &Workspace, state: &RepoState) {
+    if state.kept_branch {
+        eprintln!("{}: branch {} kept (unmerged work)", state.name, ws.name());
+    }
 }
 
 fn exit(ok: bool) -> ExitCode {

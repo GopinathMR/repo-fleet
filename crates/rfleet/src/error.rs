@@ -21,6 +21,15 @@ pub enum Error {
     Unmerged { name: String, status: Status },
     #[error("repos with unmerged work: {}; pass --force to discard", fmt_blocked(.0))]
     Unremovable(Vec<(String, Status)>),
+    #[error(
+        "branch {branch} already exists {where_} in {repo}; delete it or use another workspace name"
+    )]
+    BranchExists {
+        repo: String,
+        branch: String,
+        /// "locally", "on origin", or "locally and on origin".
+        where_: &'static str,
+    },
     #[error("invalid {kind} {value:?}: {reason}")]
     Invalid {
         kind: &'static str,

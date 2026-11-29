@@ -91,6 +91,13 @@ pub struct WorkspaceRepo {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: RepoKind,
+    /// A forced reset kept this repo's `{workspace}` branch; `edit` may reuse it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub kept_branch: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !b
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

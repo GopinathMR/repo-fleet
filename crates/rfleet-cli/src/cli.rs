@@ -134,7 +134,7 @@ pub enum WorkspaceCmd {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Turn a worktree repo back into a symlink (keeps its branch)
+    /// Turn a worktree repo back into a symlink (deletes its branch once merged)
     ResetRepo {
         /// Repo name in this workspace
         repo: String,

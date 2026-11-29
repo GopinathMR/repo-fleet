@@ -118,12 +118,16 @@ impl Workspace {
             .ok_or_else(|| Error::NotInThisWorkspace(name.into()))
     }
 
-    pub(crate) fn set_kind(&mut self, name: &str, kind: RepoKind) -> Result<()> {
+    pub(crate) fn set_kind(&mut self, name: &str, kind: RepoKind, kept_branch: bool) -> Result<()> {
         match self.file.repo.iter_mut().find(|r| r.name == name) {
-            Some(r) => r.kind = kind,
+            Some(r) => {
+                r.kind = kind;
+                r.kept_branch = kept_branch;
+            }
             None => self.file.repo.push(WorkspaceRepo {
                 name: name.into(),
                 kind,
+                kept_branch,
             }),
         }
         self.save()
@@ -151,12 +155,12 @@ impl Workspace {
         match mode {
             Mode::Link => {
                 self.link(name)?;
-                self.set_kind(name, RepoKind::Symlink)?;
+                self.set_kind(name, RepoKind::Symlink, false)?;
                 Ok(Added::Linked)
             }
             Mode::Edit => {
-                self.add_worktree(&repo)?;
-                self.set_kind(name, RepoKind::Worktree)?;
+                self.add_worktree(&repo, false)?;
+                self.set_kind(name, RepoKind::Worktree, false)?;
                 Ok(Added::Worktree)
             }
         }
@@ -165,19 +169,21 @@ impl Workspace {
     /// Replace a repo's symlink with a worktree on branch `{workspace name}`, reusing that
     /// branch if it already exists. Already a worktree → [`Added::AlreadyPresent`].
     pub fn edit(&mut self, name: &str) -> Result<Added> {
-        if self.entry(name)?.kind == RepoKind::Worktree {
+        let entry = self.entry(name)?;
+        if entry.kind == RepoKind::Worktree {
             return Ok(Added::AlreadyPresent);
         }
+        let kept = entry.kept_branch;
         let repo = self.mirror.repo(name)?.clone();
         let path = self.repo_path(name);
         if path.is_symlink() {
             fs::remove_file(&path)?;
         }
-        if let Err(e) = self.add_worktree(&repo) {
+        if let Err(e) = self.add_worktree(&repo, kept) {
             let _ = self.link(name); // put the read-only view back
             return Err(e);
         }
-        self.set_kind(name, RepoKind::Worktree)?;
+        self.set_kind(name, RepoKind::Worktree, false)?;
         Ok(Added::Worktree)
     }
 
@@ -221,30 +227,29 @@ impl Workspace {
         Ok(())
     }
 
-    fn add_worktree(&self, repo: &MirrorRepo) -> Result<()> {
+    /// Create the worktree on branch `{workspace}`. A branch that already exists (locally or
+    /// on origin) is refused unless `kept` says this workspace's forced reset left it.
+    fn add_worktree(&self, repo: &MirrorRepo, kept: bool) -> Result<()> {
         let branch = self.branch_for(repo)?;
         let src = self.mirror.repo_dir(&repo.name);
         let path = self.repo_path(&repo.name);
         let path = git::path_arg(&path)?;
-        git::run(&src, &["fetch", "origin"])?;
-        if git::ok(
+        // --prune: a branch GitHub deleted after merge must not look like it still exists.
+        git::run(&src, &["fetch", "--prune", "origin"])?;
+        let (local, remote) = branch_exists(&src, branch);
+        let base = match (local, remote, kept) {
+            (true, _, true) => return git::run(&src, &["worktree", "add", path, branch]).map(drop),
+            (false, true, true) => format!("origin/{branch}"),
+            (false, false, _) => format!("origin/{}", repo.default_branch),
+            (true, true, false) => return Err(exists(repo, branch, "locally and on origin")),
+            (true, false, false) => return Err(exists(repo, branch, "locally")),
+            (false, true, false) => return Err(exists(repo, branch, "on origin")),
+        };
+        // --no-track: the branch pushes to origin/{branch}, not to the default branch.
+        git::run(
             &src,
-            &[
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("refs/heads/{branch}"),
-            ],
-        ) {
-            git::run(&src, &["worktree", "add", path, branch])?;
-        } else {
-            let base = format!("origin/{}", repo.default_branch);
-            // --no-track: the branch pushes to origin/{branch}, not to the default branch.
-            git::run(
-                &src,
-                &["worktree", "add", "--no-track", "-b", branch, path, &base],
-            )?;
-        }
+            &["worktree", "add", "--no-track", "-b", branch, path, &base],
+        )?;
         Ok(())
     }
 
@@ -259,5 +264,22 @@ impl Workspace {
             });
         }
         Ok(self.name())
+    }
+}
+
+/// Whether `refs/heads/{branch}` and `refs/remotes/origin/{branch}` exist in `src`.
+pub(crate) fn branch_exists(src: &Path, branch: &str) -> (bool, bool) {
+    let has = |r: String| git::ok(src, &["rev-parse", "--verify", "--quiet", &r]);
+    (
+        has(format!("refs/heads/{branch}")),
+        has(format!("refs/remotes/origin/{branch}")),
+    )
+}
+
+fn exists(repo: &MirrorRepo, branch: &str, where_: &'static str) -> Error {
+    Error::BranchExists {
+        repo: repo.name.clone(),
+        branch: branch.into(),
+        where_,
     }
 }

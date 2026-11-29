@@ -2,7 +2,7 @@ mod common;
 
 use std::fs;
 
-use common::{commit_file, git, Fixture};
+use common::{git, Fixture};
 use rfleet::{Added, Error, Mirror, Mode, RepoKind, Workspace};
 
 /// Mirror with repos `api` and `web`.
@@ -114,18 +114,53 @@ fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
 }
 
 #[test]
-fn edit_reuses_existing_branch_and_its_commits() {
+fn edit_refuses_a_stale_branch_locally_or_on_origin() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link).unwrap();
+    let clone = fx.mirror_dir().join("api");
+
+    git(&clone, &["branch", "feat"]);
+    let err = ws.edit("api").unwrap_err();
+    assert!(
+        matches!(
+            &err,
+            Error::BranchExists {
+                where_: "locally",
+                ..
+            }
+        ),
+        "{err}"
+    );
+    assert!(err
+        .to_string()
+        .contains("delete it or use another workspace name"));
+    assert!(ws.dir().join("api").is_symlink(), "symlink put back");
+    assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
+
+    git(&clone, &["push", "-q", "origin", "feat"]);
+    git(&clone, &["branch", "-D", "feat"]);
+    assert!(matches!(
+        ws.edit("api"),
+        Err(Error::BranchExists {
+            where_: "on origin",
+            ..
+        })
+    ));
+}
+
+#[test]
+fn edit_ignores_a_branch_deleted_on_origin() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
     let clone = fx.mirror_dir().join("api");
-    git(&clone, &["branch", "feat"]);
-    git(&clone, &["switch", "-q", "feat"]);
-    commit_file(&clone, "wip.txt", "wip", "earlier work");
-    git(&clone, &["switch", "-q", "main"]);
+    git(&clone, &["push", "-q", "origin", "main:feat"]);
+    git(&clone, &["fetch", "-q", "origin"]);
+    let bare = fx.root().join("remotes/api.git");
+    git(&bare, &["branch", "-D", "feat"]); // GitHub's auto-delete
 
-    ws.add_repo("api", Mode::Link).unwrap();
-    ws.edit("api").unwrap();
-    assert!(ws.dir().join("api/wip.txt").exists());
+    ws.add_repo("api", Mode::Edit).unwrap();
+    assert_eq!(kind(&ws, "api"), RepoKind::Worktree);
 }
 
 #[test]
