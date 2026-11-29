@@ -111,6 +111,9 @@ rfleet workspace  init <name> | add-repo <repo> [--edit] | edit <repo> | apply-t
 rfleet completion zsh
 ```
 
+Every command, option, output line and file format is described in
+[docs/cli-reference.md](docs/cli-reference.md).
+
 `--verbose` (on any command) echoes each git command to stderr as `+ git …`. Data goes to stdout
 and messages go to stderr, so output is easy for scripts and agents to parse. Exit code `0` means
 success, `1` means refused or failed, and `2` means bad usage.

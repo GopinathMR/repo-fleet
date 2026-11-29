@@ -52,37 +52,59 @@ pub enum MirrorCmd {
 #[derive(Subcommand)]
 pub enum TemplateCmd {
     /// Create a template (no-op if it exists)
-    Init { name: String },
+    Init {
+        /// Template name
+        name: String,
+    },
     /// Add a mirror repo to a template
-    AddRepo { template: String, repo: String },
+    AddRepo {
+        /// Template name
+        template: String,
+        /// Repo name in the mirror
+        repo: String,
+    },
     /// List templates
     Ls,
     /// List the repos in a template
-    Describe { name: String },
+    Describe {
+        /// Template name
+        name: String,
+    },
 }
 
 #[derive(Subcommand)]
 pub enum WorkspaceCmd {
     /// Create a workspace under the mirror's workspace base dir
-    Init { name: String },
+    Init {
+        /// Workspace name; also the branch name for its worktrees
+        name: String,
+    },
     /// Add a mirror repo to this workspace as a read-only symlink
     AddRepo {
+        /// Repo name in the mirror
         repo: String,
         /// Create a worktree instead of a symlink
         #[arg(long)]
         edit: bool,
     },
     /// Replace a repo's symlink with a worktree on a branch named after the workspace
-    Edit { repo: String },
+    Edit {
+        /// Repo name in this workspace
+        repo: String,
+    },
     /// Add every repo in a template
     ApplyTemplate {
+        /// Template name
         template: String,
         /// Create worktrees instead of symlinks
         #[arg(long)]
         edit: bool,
     },
     /// Print a repo's status
-    StatusRepo { repo: String },
+    StatusRepo {
+        /// Repo name in this workspace
+        repo: String,
+    },
     /// List repos and their type
     Ls {
         /// Also show each repo's status
@@ -91,6 +113,7 @@ pub enum WorkspaceCmd {
     },
     /// Remove a repo from this workspace
     RmRepo {
+        /// Repo name in this workspace
         repo: String,
         /// Remove even if it has unmerged work
         #[arg(long, conflicts_with = "dry_run")]
@@ -101,17 +124,21 @@ pub enum WorkspaceCmd {
     },
     /// Turn a worktree repo back into a symlink (keeps its branch)
     ResetRepo {
+        /// Repo name in this workspace
         repo: String,
+        /// Reset even if it has uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
     },
     /// Turn every worktree repo back into a symlink
     Reset {
+        /// Also reset worktrees with uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
     },
     /// Delete this workspace
     Rm {
+        /// Remove even if some repos have uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
     },
@@ -140,6 +167,43 @@ mod tests {
     #[test]
     fn cli_definition_is_valid() {
         Cli::command().debug_assert();
+    }
+
+    /// docs/cli-reference.md must have a heading for every leaf command and repeat every
+    /// help string verbatim (the same strings `completion zsh` emits).
+    #[test]
+    fn cli_reference_doc_matches_help() {
+        let doc = include_str!("../../../docs/cli-reference.md");
+        let mut missing = vec![];
+        fn walk(cmd: &clap::Command, path: &str, doc: &str, missing: &mut Vec<String>) {
+            for arg in cmd.get_arguments() {
+                if let Some(help) = arg.get_help() {
+                    let help = help.to_string();
+                    if !doc.contains(&help) {
+                        missing.push(format!("{path} {}: {help}", arg.get_id()));
+                    }
+                }
+            }
+            for sub in cmd.get_subcommands().filter(|s| s.get_name() != "help") {
+                let path = format!("{path} {}", sub.get_name());
+                if let Some(about) = sub.get_about() {
+                    if !doc.contains(&about.to_string()) {
+                        missing.push(format!("{path}: {about}"));
+                    }
+                }
+                if sub.get_subcommands().next().is_none() && !doc.contains(&format!("### `{path}`"))
+                {
+                    missing.push(format!("heading ### `{path}`"));
+                }
+                walk(sub, &path, doc, missing);
+            }
+        }
+        walk(&Cli::command(), "rfleet", doc, &mut missing);
+        assert!(
+            missing.is_empty(),
+            "docs/cli-reference.md is missing:\n{}",
+            missing.join("\n")
+        );
     }
 
     #[test]
