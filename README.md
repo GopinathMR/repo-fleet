@@ -1,8 +1,119 @@
 # repo-fleet
 
-`rfleet` mirrors a set of git repos once, then builds lightweight multi-repo
-workspaces from them. Repos you only read are symlinks to the mirror; repos you
-edit become git worktrees on a branch named after the workspace.
+`rfleet` is a CLI for working across many git repos at once, built to be driven by you and by
+AI coding agents. It mirrors your repos once, then builds a small workspace per feature that
+holds only the repos that feature needs. That way you can work across a set of repos as if
+they were a monorepo.
+
+## Why
+
+A feature often touches more than one repo: an API and its client, a library and the app
+that uses it, a service and its infra. Agents like Claude Code or Codex work best when they
+are started in one directory that has exactly the code they need:
+
+- **Too little context:** if the agent is started inside one repo, it can't see the caller,
+  the contract, or the other half of the change. It guesses, or you paste code in by hand.
+- **Too much context:** if the agent is started over a whole checkout of every repo, it
+  wastes tokens searching code that is irrelevant and may edit repos it shouldn't.
+- **Parallel work collides:** two agents (or you and an agent) working in the same clone
+  fight over the branch and the working tree.
+
+`rfleet` gives each feature its own directory. Each repo inside it is in one of two modes:
+
+| Mode | What it is | Use it for |
+|------|------------|------------|
+| symlink | A link to the shared mirror clone. Cheap, and nothing is copied. | Repos the agent only reads, for context |
+| worktree | A `git worktree` on a branch named after the workspace | Repos the agent changes |
+
+Start with every repo as a symlink, and run `edit` on a repo only when the change actually
+needs it. The workspace stays small, each workspace's edits are on their own branches, and
+many workspaces (one per agent) can run side by side off one mirror.
+
+When the work is merged, `rfleet` checks whether it is safe to tear down. Status checks
+handle squash merges, so a branch squash-merged on GitHub counts as merged without `--force`.
+
+## How it fits together
+
+```
+~/src/mirror/                     # the mirror: one clone of every repo
+├── .rfleet/
+│   ├── manifest.toml             # repos + workspace_base_dir
+│   └── templates/backend.toml    # named sets of repos
+├── api/  web/  infra/            # clones on their default branch
+└── sandbox/workspaces/           # workspace_base_dir
+    └── checkout-v2/              # one workspace per feature
+        ├── .rfleet/workspace.toml
+        ├── api   -> worktree on branch checkout-v2
+        ├── web   -> ~/src/mirror/web (symlink, read-only context)
+        └── infra -> ~/src/mirror/infra
+```
+
+Point your agent at `sandbox/workspaces/checkout-v2/`. It sees `api`, `web` and `infra` and
+nothing else, and its commits land on `checkout-v2` in `api`.
+
+## Quick start
+
+```sh
+# 1. Mirror the repos (once). --scan-dir imports repos you already have cloned.
+rfleet mirror init ~/src/mirror
+cd ~/src/mirror
+rfleet mirror add-repo acme/api
+rfleet mirror add-repo acme/web
+rfleet mirror add-repo git@github.com:acme/infra.git
+
+# 2. Optional: save a repo set you reuse as a template.
+rfleet template init backend
+rfleet template add-repo backend api
+rfleet template add-repo backend infra
+
+# 3. Make a workspace for the feature.
+cd "$(rfleet workspace init checkout-v2)"
+rfleet workspace apply-template backend
+rfleet workspace add-repo web
+rfleet workspace edit api            # api becomes a worktree on branch checkout-v2
+
+# 4. Work, or start an agent here. Run git in every worktree repo at once:
+rfleet workspace git status -sb
+rfleet workspace git push -u origin checkout-v2
+
+# 5. After the PR merges, tear down.
+rfleet workspace ls -l               # each repo's status
+rfleet workspace rm                  # refuses if anything would be lost
+```
+
+Commands work from anywhere inside a workspace, including from inside a symlinked repo.
+
+## Repo status
+
+`workspace status-repo`, `ls -l`, and the teardown guards use the same rules (first match wins):
+
+| Status | Meaning | `rm-repo` / `rm` | `reset-repo` |
+|--------|---------|------------------|--------------|
+| `clean` | Symlink | yes | n/a |
+| `local-dirty` | Uncommitted or untracked changes | needs `--force` | needs `--force` |
+| `clean-worktree` | Everything is merged into the default branch, including squash merges | yes | yes |
+| `unmerged-change-on-remote` | Pushed to `origin/{workspace}`, not merged yet | needs `--force` | needs `--force` |
+| `local-only-committed-changes` | Commits that exist only locally | needs `--force` | needs `--force` |
+
+`--force` prints what it is about to throw away before doing it. `rm-repo --dry-run` prints the
+status and changes nothing. `workspace rm` only deletes files `rfleet` created. If you left
+other files in the workspace directory, it keeps the directory.
+
+## Commands
+
+```
+rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url>
+rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
+rfleet workspace  init <name> | add-repo <repo> [--edit] | edit <repo> | apply-template <name>
+                  status-repo <repo> | ls [-l] | git [--include-links] <args>...
+                  rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
+                  reset [--force] | rm [--force]
+rfleet completion zsh
+```
+
+`--verbose` (on any command) echoes each git command to stderr as `+ git …`. Data goes to stdout
+and messages go to stderr, so output is easy for scripts and agents to parse. Exit code `0` means
+success, `1` means refused or failed, and `2` means bad usage.
 
 ## Install
 
@@ -24,12 +135,21 @@ zsh completion:
 rfleet completion zsh > "${fpath[1]}/_rfleet"
 ```
 
+Needs `git` on `PATH`. The `gh` CLI is not required.
+
 ## Crates
 
 | Crate | What it is |
 |-------|------------|
-| `crates/rfleet` | Library with all behavior. Resolve a `Mirror` or `Workspace` handle once, then call operations on it. |
+| `crates/rfleet` | Library with all behavior. Resolve a `Mirror` or `Workspace` handle once, then call operations on it, so other tools (an app, an agent harness) can use it without shelling out to the CLI. |
 | `crates/rfleet-cli` | The `rfleet` binary: clap parsing and printing over the library. |
+
+```rust
+let ws = rfleet::Workspace::discover(&cwd)?;
+for state in ws.repo_states()? {
+    println!("{}  {}", state.name, state.status);
+}
+```
 
 ## Development
 
@@ -38,3 +158,5 @@ cargo fmt --all -- --check
 cargo clippy --all-targets --all-features -- -D warnings
 cargo test --all
 ```
+
+Tests use local bare repos as `origin` and need no network.
