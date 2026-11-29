@@ -12,7 +12,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
 - [Concepts](#concepts)
 - [Global options](#global-options)
 - [Output and exit codes](#output-and-exit-codes)
-- [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo)
+- [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls)
 - [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
   [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
 - [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
@@ -113,6 +113,35 @@ rfleet mirror add-repo <REPO>
 - The default branch is read from `origin/HEAD`, which is set from the remote if missing. The
   manifest entry (name, default branch, remote URL) is added or updated.
 - stderr: `cloned {repo}` or `refreshed {repo}`.
+
+### `rfleet mirror ls`
+
+List repos in the mirror
+
+```
+rfleet mirror ls [-l]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `-l` | Also show each repo's origin and its status against it |
+
+- Without `-l`, stdout has one repo name per line, in manifest order. No git command runs.
+- With `-l`, each repo is fetched (`git fetch --prune origin`), and each line is
+  `{repo}  {origin}  {status}` in aligned columns. `{origin}` is `owner/name` for a GitHub
+  URL and the full URL otherwise.
+- The status compares the clone's `HEAD` with `origin/{default branch}`. The first rule that
+  matches wins:
+
+  | Status | When |
+  |--------|------|
+  | `local-dirty` | The clone has uncommitted changes or untracked files |
+  | `ahead-of-origin` | `HEAD` has commits the origin doesn't have, even if it is also behind |
+  | `behind-origin` | The origin has commits `HEAD` doesn't have |
+  | `up-to-date` | None of the above |
+  | `fetch-failed` | The fetch (or a later git call) failed; git's error goes to stderr as `{repo}: …` |
+
+- With any `fetch-failed` repo, the other repos are still listed and the exit code is `1`.
 
 ## template
 

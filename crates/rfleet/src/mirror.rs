@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::config::{self, manifest_path, workspace_path, Manifest, MirrorRepo, WorkspaceFile};
 use crate::discover::{self, Found};
 use crate::error::check_name;
+use crate::mirror_status::{classify_mirror, origin_short, MirrorStatus};
 use crate::{git, Error, Result};
 
 /// The mirror: one clone of every repo plus `.rfleet/manifest.toml`.
@@ -49,6 +50,17 @@ impl<T> Init<T> {
 pub enum AddRepo {
     Cloned,
     Refreshed,
+}
+
+/// One row of `mirror ls -l`.
+#[derive(Debug, Clone)]
+pub struct MirrorRepoState {
+    pub name: String,
+    /// `owner/name` for GitHub, otherwise the remote URL.
+    pub origin: String,
+    pub status: MirrorStatus,
+    /// git's error when `status` is [`MirrorStatus::FetchFailed`].
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Default)]
@@ -121,6 +133,39 @@ impl Mirror {
     /// Path of a repo's clone inside the mirror.
     pub fn repo_dir(&self, name: &str) -> PathBuf {
         self.dir.join(name)
+    }
+
+    /// Fetch each repo and compare it with `origin/{default}`, in manifest order. A repo
+    /// whose fetch (or any later git call) fails is reported as
+    /// [`MirrorStatus::FetchFailed`] and the rest still run.
+    pub fn repo_states(&self) -> Vec<MirrorRepoState> {
+        self.manifest
+            .repo
+            .iter()
+            .map(|r| {
+                let (status, error) = match self.mirror_status(r) {
+                    Ok(s) => (s, None),
+                    Err(e) => (MirrorStatus::FetchFailed, Some(e.to_string())),
+                };
+                MirrorRepoState {
+                    name: r.name.clone(),
+                    origin: origin_short(&r.remote_url).to_string(),
+                    status,
+                    error,
+                }
+            })
+            .collect()
+    }
+
+    fn mirror_status(&self, repo: &MirrorRepo) -> Result<MirrorStatus> {
+        let dir = self.repo_dir(&repo.name);
+        git::run(&dir, &["fetch", "--prune", "origin"])?;
+        let dirty = !git::run(&dir, &["status", "--porcelain"])?.is_empty();
+        let range = format!("HEAD...origin/{}", repo.default_branch);
+        let counts = git::run(&dir, &["rev-list", "--left-right", "--count", &range])?;
+        let mut n = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
+        let (ahead, behind) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+        Ok(classify_mirror(dirty, ahead, behind))
     }
 
     /// Clone a repo into the mirror, or refresh it (checkout + pull the default branch) if

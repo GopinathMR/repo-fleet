@@ -3,7 +3,7 @@ use std::process::ExitCode;
 use rfleet::{Added, Force, Mirror, Mode, RemoveWorkspace, RepoKind, RepoState, Workspace};
 
 use crate::cli::WorkspaceCmd;
-use crate::cwd;
+use crate::{cwd, print_table};
 
 pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
     if let WorkspaceCmd::Init { name } = &cmd {
@@ -153,22 +153,6 @@ fn warn_losses(state: &RepoState) {
     }
     for line in &state.losses.unmerged_commits {
         eprintln!("  unmerged commit: {line}");
-    }
-}
-
-/// Left-aligned columns padded to the widest cell.
-fn print_table(rows: &[Vec<String>]) {
-    let cols = rows.first().map_or(0, Vec::len);
-    let widths: Vec<usize> = (0..cols)
-        .map(|c| rows.iter().map(|r| r[c].len()).max().unwrap_or(0))
-        .collect();
-    for row in rows {
-        let cells: Vec<String> = row
-            .iter()
-            .zip(&widths)
-            .map(|(cell, w)| format!("{cell:<w$}"))
-            .collect();
-        println!("{}", cells.join("  ").trim_end());
     }
 }
 

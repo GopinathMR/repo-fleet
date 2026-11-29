@@ -1,9 +1,9 @@
 use std::process::ExitCode;
 
-use rfleet::{AddRepo, Mirror};
+use rfleet::{AddRepo, Mirror, MirrorStatus};
 
 use crate::cli::MirrorCmd;
-use crate::cwd;
+use crate::{cwd, print_table};
 
 pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
     match cmd {
@@ -40,6 +40,29 @@ pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
                 AddRepo::Refreshed => "refreshed",
             };
             eprintln!("{verb} {repo}");
+        }
+        MirrorCmd::Ls { long } => {
+            let mirror = Mirror::discover(cwd()?)?;
+            if !long {
+                for r in mirror.repos() {
+                    println!("{}", r.name);
+                }
+                return Ok(ExitCode::SUCCESS);
+            }
+            let states = mirror.repo_states();
+            let rows: Vec<Vec<String>> = states
+                .iter()
+                .map(|s| vec![s.name.clone(), s.origin.clone(), s.status.to_string()])
+                .collect();
+            print_table(&rows);
+            for s in &states {
+                if let Some(e) = &s.error {
+                    eprintln!("{}: {e}", s.name);
+                }
+            }
+            if states.iter().any(|s| s.status == MirrorStatus::FetchFailed) {
+                return Ok(ExitCode::FAILURE);
+            }
         }
     }
     Ok(ExitCode::SUCCESS)

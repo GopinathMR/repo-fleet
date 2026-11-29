@@ -66,6 +66,12 @@ fn full_flow() {
         "verbose echoes git"
     );
 
+    let ls = rfleet(&mirror, &["--verbose", "mirror", "ls"]);
+    assert_eq!(stdout(&ls), "api");
+    assert!(ls.stderr.is_empty(), "plain mirror ls runs no git");
+    let ls = rfleet(&mirror, &["mirror", "ls", "-l"]);
+    assert_eq!(stdout(&ls), format!("api  {url}  up-to-date"));
+
     let init = rfleet(&mirror, &["workspace", "init", "feat"]);
     let ws = Path::new(&stdout(&init)).to_path_buf();
     assert_eq!(ws, mirror.join("sandbox/workspaces/feat"));

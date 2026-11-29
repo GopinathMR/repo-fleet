@@ -47,6 +47,12 @@ pub enum MirrorCmd {
         /// owner/name on GitHub, or a git URL
         repo: String,
     },
+    /// List repos in the mirror
+    Ls {
+        /// Also show each repo's origin and its status against it
+        #[arg(short = 'l')]
+        long: bool,
+    },
 }
 
 #[derive(Subcommand)]

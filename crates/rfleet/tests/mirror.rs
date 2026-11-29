@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use common::{commit_file, git, Fixture};
-use rfleet::{AddRepo, Error, Mirror};
+use rfleet::{AddRepo, Error, Mirror, MirrorStatus};
 
 #[test]
 fn init_creates_manifest_once() {
@@ -115,4 +115,58 @@ fn discover_from_subdirectory_and_fails_outside() {
         Mirror::discover(&outside),
         Err(Error::NotInMirror(_))
     ));
+}
+
+fn statuses(mirror: &Mirror) -> Vec<(String, MirrorStatus)> {
+    mirror
+        .repo_states()
+        .into_iter()
+        .map(|s| (s.name, s.status))
+        .collect()
+}
+
+#[test]
+fn repo_states_track_origin() {
+    let fx = Fixture::new();
+    let (api, web) = (fx.remote("api"), fx.remote("web"));
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&api).unwrap();
+    mirror.add_repo(&web).unwrap();
+    let state = &mirror.repo_states()[0];
+    assert_eq!(
+        (state.origin.as_str(), state.error.as_ref()),
+        (api.as_str(), None)
+    );
+    use MirrorStatus::*;
+    let up = |s| ("api".to_string(), s);
+    assert_eq!(statuses(&mirror), [up(UpToDate), ("web".into(), UpToDate)]);
+
+    commit_file(&fx.seed("api"), "new.txt", "x", "upstream");
+    git(&fx.seed("api"), &["push", "-q", "origin", "main"]);
+    assert_eq!(statuses(&mirror)[0], up(BehindOrigin));
+
+    // Ahead wins over behind.
+    commit_file(&fx.mirror_dir().join("api"), "local.txt", "x", "local");
+    assert_eq!(statuses(&mirror)[0], up(AheadOfOrigin));
+
+    fs::write(fx.mirror_dir().join("api/untracked"), "x").unwrap();
+    assert_eq!(statuses(&mirror)[0], up(LocalDirty));
+}
+
+#[test]
+fn repo_states_keep_going_after_fetch_failure() {
+    let fx = Fixture::new();
+    let (api, web) = (fx.remote("api"), fx.remote("web"));
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&api).unwrap();
+    mirror.add_repo(&web).unwrap();
+    git(
+        &fx.mirror_dir().join("api"),
+        &["remote", "set-url", "origin", "/nonexistent/api.git"],
+    );
+
+    let states = mirror.repo_states();
+    assert_eq!(states[0].status, MirrorStatus::FetchFailed);
+    assert!(states[0].error.as_deref().unwrap().contains("fetch"));
+    assert_eq!(states[1].status, MirrorStatus::UpToDate);
 }
