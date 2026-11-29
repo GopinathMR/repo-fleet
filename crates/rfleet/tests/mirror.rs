@@ -1,0 +1,118 @@
+mod common;
+
+use std::fs;
+
+use common::{commit_file, git, Fixture};
+use rfleet::{AddRepo, Error, Mirror};
+
+#[test]
+fn init_creates_manifest_once() {
+    let fx = Fixture::new();
+    let init = Mirror::init(fx.mirror_dir()).unwrap();
+    assert!(init.created());
+    let manifest = fx.mirror_dir().join(".rfleet/manifest.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    assert!(
+        text.contains("[manifest]") && text.contains("workspace_base_dir = \"sandbox/workspaces\"")
+    );
+
+    let mirror = init.into_inner();
+    assert_eq!(
+        mirror.workspace_base_dir(),
+        fx.mirror_dir().join("sandbox/workspaces")
+    );
+
+    assert!(!Mirror::init(fx.mirror_dir()).unwrap().created());
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), text);
+}
+
+#[test]
+fn add_repo_clones_default_branch_and_records_it() {
+    let fx = Fixture::new();
+    let url = fx.remote("api");
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+
+    assert_eq!(mirror.add_repo(&url).unwrap(), AddRepo::Cloned);
+    let clone = fx.mirror_dir().join("api");
+    assert_eq!(git(&clone, &["branch", "--show-current"]), "main");
+
+    let reopened = Mirror::open(fx.mirror_dir()).unwrap();
+    let repo = reopened.repo("api").unwrap();
+    assert_eq!(
+        (repo.default_branch.as_str(), repo.remote_url.as_str()),
+        ("main", url.as_str())
+    );
+}
+
+#[test]
+fn add_repo_again_refreshes_without_duplicate_entry() {
+    let fx = Fixture::new();
+    let url = fx.remote("api");
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&url).unwrap();
+
+    commit_file(&fx.seed("api"), "new.txt", "x", "upstream change");
+    git(&fx.seed("api"), &["push", "-q", "origin", "main"]);
+
+    assert_eq!(mirror.add_repo(&url).unwrap(), AddRepo::Refreshed);
+    assert!(fx.mirror_dir().join("api/new.txt").exists());
+    assert_eq!(Mirror::open(fx.mirror_dir()).unwrap().repos().len(), 1);
+}
+
+#[test]
+fn failed_clone_leaves_no_entry_or_directory() {
+    let fx = Fixture::new();
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    let missing = format!("file://{}/remotes/nope.git", fx.root().display());
+
+    assert!(matches!(mirror.add_repo(&missing), Err(Error::Git { .. })));
+    assert!(!fx.mirror_dir().join("nope").exists());
+    assert!(Mirror::open(fx.mirror_dir()).unwrap().repos().is_empty());
+}
+
+#[test]
+fn scan_adds_repos_and_worktrees_once_and_skips_originless() {
+    let fx = Fixture::new();
+    let api = fx.remote("api");
+    let web = fx.remote("web");
+    let scan = fx.root().join("existing");
+    fs::create_dir_all(&scan).unwrap();
+    git(&scan, &["clone", "-q", &api, "api"]);
+    git(&scan, &["clone", "-q", &web, "web"]);
+    // Two worktrees of web: must add web once.
+    git(
+        &scan.join("web"),
+        &["worktree", "add", "-q", "../web-wt1", "-b", "wt1"],
+    );
+    git(
+        &scan.join("web"),
+        &["worktree", "add", "-q", "../web-wt2", "-b", "wt2"],
+    );
+    let lonely = scan.join("lonely");
+    fs::create_dir_all(&lonely).unwrap();
+    git(&lonely, &["init", "-q"]);
+
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    let report = mirror.scan(&scan).unwrap();
+
+    assert_eq!(report.added, ["api", "web"]);
+    assert_eq!(report.skipped, [lonely]);
+    let names: Vec<_> = mirror.repos().iter().map(|r| r.name.as_str()).collect();
+    assert_eq!(names, ["api", "web"]);
+}
+
+#[test]
+fn discover_from_subdirectory_and_fails_outside() {
+    let fx = Fixture::new();
+    Mirror::init(fx.mirror_dir()).unwrap();
+    let deep = fx.mirror_dir().join("a/b/c");
+    fs::create_dir_all(&deep).unwrap();
+    assert_eq!(Mirror::discover(&deep).unwrap().dir(), fx.mirror_dir());
+
+    let outside = fx.root().join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+    assert!(matches!(
+        Mirror::discover(&outside),
+        Err(Error::NotInMirror(_))
+    ));
+}

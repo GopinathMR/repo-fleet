@@ -1,6 +1,8 @@
 mod cli;
+mod mirror;
 
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
@@ -25,6 +27,8 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
+        Command::Mirror(cmd) => mirror::run(cmd),
+        Command::Template(_) | Command::Workspace(_) => anyhow::bail!("not implemented yet"),
         Command::Completion(CompletionCmd::Zsh) => {
             let mut cmd = Cli::command();
             clap_complete::generate(
@@ -35,8 +39,18 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             );
             Ok(ExitCode::SUCCESS)
         }
-        Command::Mirror(_) | Command::Template(_) | Command::Workspace(_) => {
-            anyhow::bail!("not implemented yet")
+    }
+}
+
+/// The shell's logical cwd (`$PWD`) when it names the same directory as the physical one.
+/// Inside a symlinked repo the physical cwd is the mirror clone; `$PWD` keeps the
+/// workspace path, so discovery finds the workspace instead of the mirror.
+pub(crate) fn cwd() -> anyhow::Result<PathBuf> {
+    let physical = std::env::current_dir()?;
+    if let Some(pwd) = std::env::var_os("PWD").map(PathBuf::from) {
+        if pwd.is_absolute() && pwd.canonicalize().ok() == physical.canonicalize().ok() {
+            return Ok(pwd);
         }
     }
+    Ok(physical)
 }
