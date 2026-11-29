@@ -46,19 +46,49 @@ pub struct GitReport {
 }
 
 impl Mirror {
-    /// Create `{workspace_base_dir}/{name}/.rfleet/workspace.toml` unless it exists.
+    /// Create `{workspace_base_dir}/{name}/.rfleet/workspace.toml` unless it exists. With a
+    /// [workspace template repo](Mirror::workspace_template), the directory is first created
+    /// as a worktree of it on branch `{name}`.
     pub fn init_workspace(self, name: &str) -> Result<Init<Workspace>> {
         check_name("workspace", name)?;
         let dir = self.workspace_base_dir().join(name);
-        let file = WorkspaceFile {
+        let mut file = WorkspaceFile {
             workspace: WorkspaceHeader {
                 name: name.into(),
                 manifest_dir: self.dir().to_path_buf(),
             },
             repo: Vec::new(),
         };
-        let created = config::create_new(&workspace_path(&dir), &file)?;
-        Ok(Init::new(created, Workspace::load(dir, self)?))
+        let template = match self.workspace_template() {
+            Some(t) if !workspace_path(&dir).is_file() => t.clone(),
+            _ => {
+                let created = config::create_new(&workspace_path(&dir), &file)?;
+                return Ok(Init::new(created, Workspace::load(dir, self)?));
+            }
+        };
+        if dir.read_dir().is_ok_and(|mut d| d.next().is_some()) {
+            return Err(Error::NotEmpty(dir));
+        }
+        file.repo.push(WorkspaceRepo {
+            name: template.name.clone(),
+            kind: RepoKind::Root,
+            kept_branch: false,
+        });
+        let ws = Workspace {
+            dir,
+            mirror: self,
+            file,
+        };
+        ws.add_worktree(&template, false)?;
+        let src = ws.mirror.repo_dir(&template.name);
+        let done = config::create_new(&workspace_path(&ws.dir), &ws.file)
+            .and_then(|_| exclude(&src, "/.rfleet/"));
+        if let Err(e) = done {
+            let path = git::path_arg(&ws.dir)?;
+            let _ = git::run(&src, &["worktree", "remove", "--force", path]);
+            return Err(e);
+        }
+        Ok(Init::Created(ws))
     }
 
     /// Open an existing workspace by name.
@@ -106,8 +136,29 @@ impl Workspace {
         &self.file.repo
     }
 
+    /// Where a repo lives: `{workspace}/{name}`, or the workspace dir itself for the root.
     pub fn repo_path(&self, name: &str) -> PathBuf {
-        self.dir.join(name)
+        match self.root() {
+            Some(root) if root == name => self.dir.clone(),
+            _ => self.dir.join(name),
+        }
+    }
+
+    /// The root repo's name, when the workspace dir is a worktree of the template repo.
+    pub fn root(&self) -> Option<&str> {
+        self.file
+            .repo
+            .iter()
+            .find(|r| r.kind == RepoKind::Root)
+            .map(|r| r.name.as_str())
+    }
+
+    /// Keep a member repo out of the root worktree's `git status`.
+    fn exclude_from_root(&self, name: &str) -> Result<()> {
+        match self.root() {
+            Some(root) => exclude(&self.mirror.repo_dir(root), &format!("/{name}")),
+            None => Ok(()),
+        }
     }
 
     pub(crate) fn entry(&self, name: &str) -> Result<&WorkspaceRepo> {
@@ -144,7 +195,10 @@ impl Workspace {
 
     /// Add a mirror repo. Already present → unchanged, [`Added::AlreadyPresent`].
     pub fn add_repo(&mut self, name: &str, mode: Mode) -> Result<Added> {
-        if self.entry(name).is_ok() {
+        if let Ok(entry) = self.entry(name) {
+            if entry.kind == RepoKind::Root {
+                return Err(Error::RootRepo(name.into()));
+            }
             return Ok(Added::AlreadyPresent);
         }
         let repo = self.mirror.repo(name)?.clone();
@@ -152,6 +206,7 @@ impl Workspace {
             return Err(Error::UnknownRepo(name.into()));
         }
         fs::create_dir_all(&self.dir)?;
+        self.exclude_from_root(name)?;
         match mode {
             Mode::Link => {
                 self.link(name)?;
@@ -170,8 +225,10 @@ impl Workspace {
     /// branch if it already exists. Already a worktree → [`Added::AlreadyPresent`].
     pub fn edit(&mut self, name: &str) -> Result<Added> {
         let entry = self.entry(name)?;
-        if entry.kind == RepoKind::Worktree {
-            return Ok(Added::AlreadyPresent);
+        match entry.kind {
+            RepoKind::Worktree => return Ok(Added::AlreadyPresent),
+            RepoKind::Root => return Err(Error::RootRepo(name.into())),
+            RepoKind::Symlink => {}
         }
         let kept = entry.kept_branch;
         let repo = self.mirror.repo(name)?.clone();
@@ -282,4 +339,25 @@ fn exists(repo: &MirrorRepo, branch: &str, where_: &'static str) -> Error {
         branch: branch.into(),
         where_,
     }
+}
+
+/// Append `pattern` to the repo's shared `info/exclude` unless it is already there. Git
+/// reads this file from the common dir, so it covers every worktree of the repo.
+fn exclude(src: &Path, pattern: &str) -> Result<()> {
+    let common = git::run(src, &["rev-parse", "--git-common-dir"])?;
+    let path = src.join(common).join("info/exclude");
+    let text = fs::read_to_string(&path).unwrap_or_default();
+    if text.lines().any(|l| l == pattern) {
+        return Ok(());
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir)?;
+    }
+    let sep = if text.is_empty() || text.ends_with('\n') {
+        ""
+    } else {
+        "\n"
+    };
+    fs::write(&path, format!("{text}{sep}{pattern}\n"))?;
+    Ok(())
 }

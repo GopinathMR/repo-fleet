@@ -135,6 +135,7 @@ impl Workspace {
                 self.remove_worktree(state)?;
                 self.delete_branch(&state.name)?;
             }
+            RepoKind::Root => return Err(Error::RootRepo(state.name.clone())),
         }
         self.drop_entry(&state.name)
     }
@@ -143,8 +144,10 @@ impl Workspace {
     /// passes, and its merged branch is deleted locally and on origin. With force over
     /// unmerged work, the branch is kept so `edit` can resume it.
     pub fn reset_repo(&mut self, state: &RepoState, force: Force) -> Result<Reset> {
-        if state.kind == RepoKind::Symlink {
-            return Ok(Reset::Unchanged);
+        match state.kind {
+            RepoKind::Symlink => return Ok(Reset::Unchanged),
+            RepoKind::Root => return Err(Error::RootRepo(state.name.clone())),
+            RepoKind::Worktree => {}
         }
         let merged = state.status.resettable();
         if force == Force::No && !merged {
@@ -199,10 +202,21 @@ impl Workspace {
                 return Err(Error::Unremovable(blocked));
             }
         }
-        for state in &all {
+        let (root, members): (Vec<_>, Vec<_>) = all.iter().partition(|s| s.kind == RepoKind::Root);
+        for state in members {
             self.remove_repo(state, force)?;
         }
-        fs::remove_dir_all(self.dir().join(DIR))?;
+        // The root worktree is the workspace dir itself, so it goes last.
+        if let Some(root) = root.first() {
+            self.remove_worktree(root)?;
+            self.delete_branch(&root.name)?;
+            if !self.dir().exists() {
+                return Ok(RemoveWorkspace::Removed);
+            }
+        }
+        if self.dir().join(DIR).exists() {
+            fs::remove_dir_all(self.dir().join(DIR))?;
+        }
         Ok(match fs::remove_dir(self.dir()) {
             Ok(()) => RemoveWorkspace::Removed,
             Err(_) => RemoveWorkspace::LeftoverFiles(self.dir().to_path_buf()),

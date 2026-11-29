@@ -59,6 +59,11 @@ pub enum MirrorCmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         args: Vec<String>,
     },
+    /// Use a repo as the root worktree of new workspaces
+    SetWsTemplate {
+        /// Repo name in the mirror
+        repo: String,
+    },
 }
 
 #[derive(Subcommand)]

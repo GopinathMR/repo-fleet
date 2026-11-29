@@ -64,6 +64,10 @@ pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
+        MirrorCmd::SetWsTemplate { repo } => {
+            Mirror::discover(cwd()?)?.set_workspace_template(&repo)?;
+            eprintln!("{repo}: new workspaces will be worktrees of this repo");
+        }
         MirrorCmd::Git { args } => {
             let mirror = Mirror::discover(cwd()?)?;
             let report = mirror.git(&args, |repo| eprintln!("== {repo} =="))?;

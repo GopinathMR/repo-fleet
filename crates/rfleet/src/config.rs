@@ -52,6 +52,9 @@ pub struct MirrorRepo {
     pub name: String,
     pub default_branch: String,
     pub remote_url: String,
+    /// New workspaces are created as a worktree of this repo. At most one repo has it.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub workspace_template_repo: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -107,6 +110,8 @@ pub enum RepoKind {
     Symlink,
     /// Git worktree on a branch named after the workspace.
     Worktree,
+    /// The workspace directory itself: a worktree of the mirror's workspace template repo.
+    Root,
 }
 
 impl RepoKind {
@@ -114,6 +119,7 @@ impl RepoKind {
         match self {
             RepoKind::Symlink => "symlink",
             RepoKind::Worktree => "worktree",
+            RepoKind::Root => "root",
         }
     }
 }
@@ -161,8 +167,13 @@ mod tests {
             name: "api".into(),
             default_branch: "main".into(),
             remote_url: "https://github.com/o/api.git".into(),
+            workspace_template_repo: false,
         });
         let text = toml::to_string(&m).unwrap();
+        assert!(
+            !text.contains("workspace_template_repo"),
+            "false is omitted"
+        );
         assert!(text.contains("[manifest]"));
         assert!(text.contains("workspace_base_dir = \"sandbox/workspaces\""));
         assert!(text.contains("[[repo]]"));

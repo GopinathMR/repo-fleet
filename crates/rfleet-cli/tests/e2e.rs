@@ -23,6 +23,23 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(ok, "git {args:?}");
 }
 
+/// Bare `{root}/{name}.git` with one commit on `main`; returns its file:// URL.
+fn remote(root: &Path, name: &str) -> String {
+    let bare = root.join(format!("{name}.git"));
+    let seed = root.join(format!("seed-{name}"));
+    fs::create_dir_all(&seed).unwrap();
+    git(
+        root,
+        &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()],
+    );
+    git(&seed, &["init", "-q", "-b", "main"]);
+    fs::write(seed.join("README.md"), "hi\n").unwrap();
+    git(&seed, &["add", "."]);
+    git(&seed, &["commit", "-qm", "init"]);
+    git(&seed, &["push", "-q", bare.to_str().unwrap(), "main"]);
+    format!("file://{}", bare.display())
+}
+
 /// Run rfleet in `cwd`, with `$PWD` set the way a shell would (logical path).
 fn rfleet(cwd: &Path, args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_rfleet"))
@@ -41,19 +58,7 @@ fn stdout(o: &Output) -> String {
 fn full_flow() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
-    let bare = root.join("api.git");
-    let seed = root.join("seed");
-    fs::create_dir_all(&seed).unwrap();
-    git(
-        root,
-        &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()],
-    );
-    git(&seed, &["init", "-q", "-b", "main"]);
-    fs::write(seed.join("README.md"), "hi\n").unwrap();
-    git(&seed, &["add", "."]);
-    git(&seed, &["commit", "-qm", "init"]);
-    git(&seed, &["push", "-q", bare.to_str().unwrap(), "main"]);
-    let url = format!("file://{}", bare.display());
+    let url = remote(root, "api");
     let mirror = root.join("mirror");
 
     assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
@@ -118,4 +123,40 @@ fn full_flow() {
     let outside = rfleet(root, &["workspace", "ls"]);
     assert_eq!(outside.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&outside.stderr).contains("no .rfleet/workspace.toml"));
+}
+
+#[test]
+fn template_repo_flow() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for name in ["ws-root", "api"] {
+        let url = remote(root, name);
+        assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+            .status
+            .success());
+    }
+    let unknown = rfleet(&mirror, &["mirror", "set-ws-template", "nope"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(rfleet(&mirror, &["mirror", "set-ws-template", "ws-root"])
+        .status
+        .success());
+
+    let ws = Path::new(&stdout(&rfleet(&mirror, &["workspace", "init", "feat"]))).to_path_buf();
+    assert!(rfleet(&ws, &["workspace", "add-repo", "api"])
+        .status
+        .success());
+    assert_eq!(
+        stdout(&rfleet(&ws, &["workspace", "ls"])),
+        "ws-root  root\napi      symlink"
+    );
+    let refused = rfleet(&ws, &["workspace", "rm-repo", "ws-root"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&refused.stderr).contains("use `rfleet workspace rm`"));
+
+    assert!(rfleet(&ws, &["workspace", "rm"]).status.success());
+    assert!(!ws.exists());
 }

@@ -172,6 +172,31 @@ impl Mirror {
         })
     }
 
+    /// Make `name` the workspace template repo: new workspaces become a worktree of it.
+    /// Clears the flag on every other repo. The repo must be in the manifest and cloned.
+    pub fn set_workspace_template(&mut self, name: &str) -> Result<()> {
+        self.repo(name)?;
+        if !self.repo_dir(name).is_dir() {
+            return Err(Error::Invalid {
+                kind: "repo",
+                value: name.into(),
+                reason: "is in the manifest but its clone is missing; run `rfleet mirror add-repo`",
+            });
+        }
+        for r in &mut self.manifest.repo {
+            r.workspace_template_repo = r.name == name;
+        }
+        self.save()
+    }
+
+    /// The repo new workspaces are created from, if one is set.
+    pub fn workspace_template(&self) -> Option<&MirrorRepo> {
+        self.manifest
+            .repo
+            .iter()
+            .find(|r| r.workspace_template_repo)
+    }
+
     fn mirror_status(&self, repo: &MirrorRepo) -> Result<MirrorStatus> {
         let dir = self.repo_dir(&repo.name);
         git::run(&dir, &["fetch", "--prune", "origin"])?;
@@ -207,9 +232,15 @@ impl Mirror {
             default_branch: default_branch(&path)?,
             name,
             remote_url,
+            workspace_template_repo: false,
         };
         match self.manifest.repo.iter_mut().find(|r| r.name == entry.name) {
-            Some(existing) => *existing = entry,
+            Some(existing) => {
+                *existing = MirrorRepo {
+                    workspace_template_repo: existing.workspace_template_repo,
+                    ..entry
+                }
+            }
             None => self.manifest.repo.push(entry),
         }
         self.save()?;

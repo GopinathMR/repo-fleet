@@ -30,6 +30,10 @@ pub enum Error {
         /// "locally", "on origin", or "locally and on origin".
         where_: &'static str,
     },
+    #[error("{0} is this workspace's root; use `rfleet workspace rm`")]
+    RootRepo(String),
+    #[error("{} is not empty", .0.display())]
+    NotEmpty(PathBuf),
     #[error("invalid {kind} {value:?}: {reason}")]
     Invalid {
         kind: &'static str,
