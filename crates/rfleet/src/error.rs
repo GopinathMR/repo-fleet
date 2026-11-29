@@ -11,6 +11,10 @@ pub enum Error {
     UnknownRepo(String),
     #[error("template {0} not found")]
     UnknownTemplate(String),
+    #[error("workspace {0} not found")]
+    UnknownWorkspace(String),
+    #[error("repo {0} is not in this workspace")]
+    NotInThisWorkspace(String),
     #[error("invalid {kind} {value:?}: {reason}")]
     Invalid {
         kind: &'static str,

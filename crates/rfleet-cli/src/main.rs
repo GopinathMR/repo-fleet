@@ -1,6 +1,7 @@
 mod cli;
 mod mirror;
 mod template;
+mod workspace;
 
 use std::io::Write;
 use std::path::PathBuf;
@@ -30,7 +31,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
         Command::Mirror(cmd) => mirror::run(cmd),
         Command::Template(cmd) => template::run(cmd),
-        Command::Workspace(_) => anyhow::bail!("not implemented yet"),
+        Command::Workspace(cmd) => workspace::run(cmd),
         Command::Completion(CompletionCmd::Zsh) => {
             let mut cmd = Cli::command();
             clap_complete::generate(

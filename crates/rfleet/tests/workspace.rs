@@ -1,0 +1,203 @@
+mod common;
+
+use std::fs;
+
+use common::{commit_file, git, Fixture};
+use rfleet::{Added, Error, Mirror, Mode, RepoKind, Workspace};
+
+/// Mirror with repos `api` and `web`.
+fn mirror(fx: &Fixture) -> Mirror {
+    let api = fx.remote("api");
+    let web = fx.remote("web");
+    let mut m = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    m.add_repo(&api).unwrap();
+    m.add_repo(&web).unwrap();
+    m
+}
+
+fn workspace(fx: &Fixture, name: &str) -> Workspace {
+    mirror(fx).init_workspace(name).unwrap().into_inner()
+}
+
+fn kind(ws: &Workspace, name: &str) -> RepoKind {
+    ws.repos().iter().find(|r| r.name == name).unwrap().kind
+}
+
+#[test]
+fn init_creates_workspace_file_once() {
+    let fx = Fixture::new();
+    let init = mirror(&fx).init_workspace("feat").unwrap();
+    assert!(init.created());
+    let ws = init.into_inner();
+    assert_eq!(ws.dir(), fx.mirror_dir().join("sandbox/workspaces/feat"));
+
+    let path = ws.dir().join(".rfleet/workspace.toml");
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("name = \"feat\""));
+    assert!(text.contains(&format!("manifest_dir = \"{}\"", fx.mirror_dir().display())));
+
+    assert!(!mirror_reopen(&fx).init_workspace("feat").unwrap().created());
+    assert_eq!(fs::read_to_string(&path).unwrap(), text);
+}
+
+fn mirror_reopen(fx: &Fixture) -> Mirror {
+    Mirror::open(fx.mirror_dir()).unwrap()
+}
+
+#[test]
+fn add_repo_links_to_mirror_and_is_idempotent() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    assert_eq!(ws.add_repo("api", Mode::Link).unwrap(), Added::Linked);
+
+    let link = ws.dir().join("api");
+    assert_eq!(fs::read_link(&link).unwrap(), fx.mirror_dir().join("api"));
+    assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
+
+    assert_eq!(
+        ws.add_repo("api", Mode::Link).unwrap(),
+        Added::AlreadyPresent
+    );
+    assert_eq!(ws.repos().len(), 1);
+}
+
+#[test]
+fn add_unknown_repo_fails_and_creates_nothing() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    assert!(matches!(
+        ws.add_repo("ghost", Mode::Link),
+        Err(Error::UnknownRepo(_))
+    ));
+    assert!(!ws.dir().join("ghost").exists());
+    assert!(ws.repos().is_empty());
+}
+
+#[test]
+fn discover_from_anywhere_inside_including_symlinked_repo() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link).unwrap();
+    let deep = ws.dir().join("notes/a/b");
+    fs::create_dir_all(&deep).unwrap();
+
+    for start in [deep, ws.dir().join("api")] {
+        let found = Workspace::discover(&start).unwrap();
+        assert_eq!(found.name(), "feat");
+        assert_eq!(found.mirror().dir(), fx.mirror_dir());
+    }
+    // Mirror commands work from inside a workspace too.
+    assert_eq!(Mirror::discover(ws.dir()).unwrap().dir(), fx.mirror_dir());
+
+    assert!(matches!(
+        Workspace::discover(fx.mirror_dir()),
+        Err(Error::NotInWorkspace(_))
+    ));
+}
+
+#[test]
+fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link).unwrap();
+
+    assert_eq!(ws.edit("api").unwrap(), Added::Worktree);
+    let path = ws.dir().join("api");
+    assert!(!path.is_symlink());
+    assert_eq!(git(&path, &["branch", "--show-current"]), "feat");
+    assert_eq!(
+        kind(&Workspace::discover(ws.dir()).unwrap(), "api"),
+        RepoKind::Worktree
+    );
+
+    assert_eq!(ws.edit("api").unwrap(), Added::AlreadyPresent);
+}
+
+#[test]
+fn edit_reuses_existing_branch_and_its_commits() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    let clone = fx.mirror_dir().join("api");
+    git(&clone, &["branch", "feat"]);
+    git(&clone, &["switch", "-q", "feat"]);
+    commit_file(&clone, "wip.txt", "wip", "earlier work");
+    git(&clone, &["switch", "-q", "main"]);
+
+    ws.add_repo("api", Mode::Link).unwrap();
+    ws.edit("api").unwrap();
+    assert!(ws.dir().join("api/wip.txt").exists());
+}
+
+#[test]
+fn add_repo_edit_creates_worktree_directly() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    assert_eq!(ws.add_repo("api", Mode::Edit).unwrap(), Added::Worktree);
+    assert_eq!(
+        git(&ws.dir().join("api"), &["branch", "--show-current"]),
+        "feat"
+    );
+    assert_eq!(kind(&ws, "api"), RepoKind::Worktree);
+}
+
+#[test]
+fn workspace_named_like_default_branch_cannot_edit() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "main");
+    ws.add_repo("api", Mode::Link).unwrap();
+    assert!(matches!(ws.edit("api"), Err(Error::Invalid { .. })));
+    assert!(ws.dir().join("api").is_symlink(), "symlink restored");
+    assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
+}
+
+#[test]
+fn apply_template_adds_each_repo_and_keeps_existing() {
+    let fx = Fixture::new();
+    let m = mirror(&fx);
+    let mut t = m.init_template("full").unwrap().into_inner();
+    m.add_template_repo(&mut t, "api").unwrap();
+    m.add_template_repo(&mut t, "web").unwrap();
+
+    let mut ws = m.init_workspace("feat").unwrap().into_inner();
+    ws.add_repo("api", Mode::Link).unwrap();
+    let result = ws.apply_template(&t, Mode::Edit).unwrap();
+    assert_eq!(
+        result,
+        [
+            ("api".into(), Added::AlreadyPresent),
+            ("web".into(), Added::Worktree)
+        ]
+    );
+    assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
+    assert_eq!(kind(&ws, "web"), RepoKind::Worktree);
+}
+
+#[test]
+fn git_runs_in_worktrees_and_optionally_links() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Edit).unwrap();
+    ws.add_repo("web", Mode::Link).unwrap();
+    let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+    let mut seen = Vec::new();
+    let r = ws
+        .git(&args(&["status", "-s"]), false, |n| {
+            seen.push(n.to_string())
+        })
+        .unwrap();
+    assert_eq!(
+        (r.ok, r.skipped_links, seen),
+        (
+            vec!["api".to_string()],
+            vec!["web".to_string()],
+            vec!["api".to_string()]
+        )
+    );
+
+    let r = ws.git(&args(&["status", "-s"]), true, |_| {}).unwrap();
+    assert_eq!(r.ok, ["api", "web"]);
+
+    let r = ws.git(&args(&["no-such-command"]), true, |_| {}).unwrap();
+    assert_eq!(r.failed, ["api", "web"]);
+}
