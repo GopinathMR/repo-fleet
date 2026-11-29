@@ -29,8 +29,26 @@ Start with every repo as a symlink, and run `edit` on a repo only when the chang
 needs it. The workspace stays small, each workspace's edits are on their own branches, and
 many workspaces (one per agent) can run side by side off one mirror.
 
+### Shared context at the workspace root
+
+Agents also read files at the top of the directory they start in: `CLAUDE.md`, `AGENTS.md`,
+`MEMORY.md`, hook scripts. Keep these in a repo of their own and mark it with
+`rfleet mirror set-ws-template ws-root`. Every new workspace is then created as a worktree of
+that repo, so each agent starts with the same instructions and accumulated memory. What it
+learns can go back through a normal PR on the workspace's branch.
+
+The member repos and `.rfleet/` never show up in the root's `git status`, because rfleet adds
+them to the repo's git excludes. `workspace ls` lists the root first with type `root`, and
+`workspace rm` removes it last.
+
+### Teardown and branches
+
 When the work is merged, `rfleet` checks whether it is safe to tear down. Status checks
 handle squash merges, so a branch squash-merged on GitHub counts as merged without `--force`.
+Tearing down deletes the workspace's branch locally and on origin, so the name can be reused.
+If a branch named after the workspace already exists, `rfleet` refuses to build on it rather
+than pick up stale work. The one exception is a branch the same workspace kept with
+`reset-repo --force`; `edit` resumes that branch.
 
 ## How it fits together
 
@@ -39,17 +57,20 @@ handle squash merges, so a branch squash-merged on GitHub counts as merged witho
 ├── .rfleet/
 │   ├── manifest.toml             # repos + workspace_base_dir
 │   └── templates/backend.toml    # named sets of repos
-├── api/  web/  infra/            # clones on their default branch
+├── ws-root/  api/  web/  infra/  # clones on their default branch
 └── sandbox/workspaces/           # workspace_base_dir
-    └── checkout-v2/              # one workspace per feature
+    └── checkout-v2/              # one workspace per feature; itself a worktree of
+        │                         #   ws-root (the template repo) on branch checkout-v2
+        ├── CLAUDE.md  MEMORY.md  # shared agent context, from ws-root
         ├── .rfleet/workspace.toml
         ├── api   -> worktree on branch checkout-v2
         ├── web   -> ~/src/mirror/web (symlink, read-only context)
         └── infra -> ~/src/mirror/infra
 ```
 
-Point your agent at `sandbox/workspaces/checkout-v2/`. It sees `api`, `web` and `infra` and
-nothing else, and its commits land on `checkout-v2` in `api`.
+Point your agent at `sandbox/workspaces/checkout-v2/`. It sees the shared `CLAUDE.md` and
+`MEMORY.md`, plus `api`, `web` and `infra` and nothing else. Its commits land on `checkout-v2`
+in `api` (and in `ws-root`, if it updates the shared notes).
 
 ## Quick start
 
@@ -60,6 +81,12 @@ cd ~/src/mirror
 rfleet mirror add-repo acme/api
 rfleet mirror add-repo acme/web
 rfleet mirror add-repo git@github.com:acme/infra.git
+rfleet mirror add-repo acme/ws-root              # CLAUDE.md, MEMORY.md, hooks
+rfleet mirror set-ws-template ws-root            # new workspaces start as a worktree of it
+
+# Keep the mirror current; every workspace's symlinks see these clones.
+rfleet mirror ls -l                              # api  acme/api  behind-origin ...
+rfleet mirror git pull origin main
 
 # 2. Optional: save a repo set you reuse as a template.
 rfleet template init backend
@@ -82,6 +109,7 @@ rfleet workspace rm                  # refuses if anything would be lost
 ```
 
 Commands work from anywhere inside a workspace, including from inside a symlinked repo.
+Without a template repo, step 3 creates a plain directory instead of a `ws-root` worktree.
 
 ## Repo status
 
@@ -95,6 +123,11 @@ Commands work from anywhere inside a workspace, including from inside a symlinke
 | `unmerged-change-on-remote` | Pushed to `origin/{workspace}`, not merged yet | needs `--force` | needs `--force` |
 | `local-only-committed-changes` | Commits that exist only locally | needs `--force` | needs `--force` |
 
+A root repo follows the worktree rules, but only `workspace rm` removes it; `rm-repo`,
+`reset-repo` and `reset` leave it alone. `rfleet mirror ls -l` gives each mirror clone a
+separate status against origin: `up-to-date`, `behind-origin`, `ahead-of-origin`,
+`local-dirty`, or `fetch-failed`.
+
 `--force` prints what it is about to throw away before doing it. `rm-repo --dry-run` prints the
 status and changes nothing. `workspace rm` only deletes files `rfleet` created. If you left
 other files in the workspace directory, it keeps the directory.
@@ -102,7 +135,8 @@ other files in the workspace directory, it keeps the directory.
 ## Commands
 
 ```
-rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url>
+rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [-l]
+                  git <args>... | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
 rfleet workspace  init <name> | add-repo <repo> [--edit] | edit <repo> | apply-template <name>
                   status-repo <repo> | ls [-l] | git [--include-links] <args>...
