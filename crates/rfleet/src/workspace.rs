@@ -129,6 +129,11 @@ impl Workspace {
         self.save()
     }
 
+    pub(crate) fn drop_entry(&mut self, name: &str) -> Result<()> {
+        self.file.repo.retain(|r| r.name != name);
+        self.save()
+    }
+
     pub(crate) fn save(&self) -> Result<()> {
         config::save(&workspace_path(&self.dir), &self.file)
     }

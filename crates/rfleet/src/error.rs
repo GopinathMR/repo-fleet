@@ -1,5 +1,7 @@
 use std::path::PathBuf;
 
+use crate::Status;
+
 /// Every failure the library can report.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -15,6 +17,10 @@ pub enum Error {
     UnknownWorkspace(String),
     #[error("repo {0} is not in this workspace")]
     NotInThisWorkspace(String),
+    #[error("{name} is {status}; pass --force to discard its changes")]
+    Unmerged { name: String, status: Status },
+    #[error("repos with unmerged work: {}; pass --force to discard", fmt_blocked(.0))]
+    Unremovable(Vec<(String, Status)>),
     #[error("invalid {kind} {value:?}: {reason}")]
     Invalid {
         kind: &'static str,
@@ -30,6 +36,14 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+fn fmt_blocked(repos: &[(String, Status)]) -> String {
+    repos
+        .iter()
+        .map(|(name, status)| format!("{name} ({status})"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
 
 /// Reject names that would escape their directory (`..`, `a/b`) or be empty.
 pub(crate) fn check_name(kind: &'static str, value: &str) -> Result<()> {

@@ -19,11 +19,15 @@ mod discover;
 mod error;
 mod git;
 mod mirror;
+mod status;
+mod teardown;
 mod template;
 mod workspace;
 
 pub use config::{MirrorRepo, RepoKind, WorkspaceRepo};
 pub use error::{Error, Result};
 pub use mirror::{AddRepo, Init, Mirror, ScanReport};
+pub use status::Status;
+pub use teardown::{Force, Losses, RemoveWorkspace, RepoState, ResetReport};
 pub use template::Template;
 pub use workspace::{Added, GitReport, Mode, Workspace};
