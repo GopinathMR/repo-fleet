@@ -53,3 +53,40 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+
+  tap:
+    name: Update Homebrew tap
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Render formula
+        run: |
+          arm=$(cut -d' ' -f1 artifacts/rfleet-macos-aarch64.tar.gz.sha256)
+          intel=$(cut -d' ' -f1 artifacts/rfleet-macos-x86_64.tar.gz.sha256)
+          packaging/homebrew/render.sh "${GITHUB_REF_NAME#v}" "$arm" "$intel" > rfleet.rb
+          cat rfleet.rb
+
+      - uses: actions/checkout@v7
+        with:
+          repository: GopinathMR/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+          path: tap
+
+      - name: Push formula
+        working-directory: tap
+        run: |
+          mkdir -p Formula
+          cp ../rfleet.rb Formula/rfleet.rb
+          git add Formula/rfleet.rb
+          if git diff --cached --quiet; then echo "formula unchanged"; exit 0; fi
+          git -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -m "rfleet ${GITHUB_REF_NAME#v}"
+          git push

@@ -1,23 +1,20 @@
-# Homebrew formula for rfleet. Copy into the tap repo as Formula/rfleet.rb.
-# See docs/homebrew-tap.md. Update version and both sha256 values on every release
-# (each release ships a .sha256 file next to each tarball).
+# Homebrew formula template for rfleet. The release workflow fills in REPLACE_VERSION and
+# both sha256 values from the release's .sha256 files, then pushes the result to
+# GopinathMR/homebrew-tap as Formula/rfleet.rb. See docs/homebrew-tap.md.
 class Rfleet < Formula
   desc "Mirror git repos once, then build lightweight multi-repo workspaces"
   homepage "https://github.com/GopinathMR/repo-fleet"
-  version "0.1.1"
   license "Apache-2.0"
 
-  on_arm do
-    url "https://github.com/GopinathMR/repo-fleet/releases/download/v#{version}/rfleet-macos-aarch64.tar.gz"
-    sha256 "REPLACE_WITH_AARCH64_SHA256"
-  end
+  depends_on :macos
 
-  on_intel do
-    url "https://github.com/GopinathMR/repo-fleet/releases/download/v#{version}/rfleet-macos-x86_64.tar.gz"
+  if Hardware::CPU.arm?
+    url "https://github.com/GopinathMR/repo-fleet/releases/download/vREPLACE_VERSION/rfleet-macos-aarch64.tar.gz"
+    sha256 "REPLACE_WITH_AARCH64_SHA256"
+  else
+    url "https://github.com/GopinathMR/repo-fleet/releases/download/vREPLACE_VERSION/rfleet-macos-x86_64.tar.gz"
     sha256 "REPLACE_WITH_X86_64_SHA256"
   end
-
-  depends_on :macos
 
   def install
     bin.install "rfleet"
