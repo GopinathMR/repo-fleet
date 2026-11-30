@@ -154,23 +154,21 @@ success, `1` means refused or failed, and `2` means bad usage.
 
 ## Install
 
-From source (the repo is private for now, so let cargo use your git credentials):
-
-```sh
-CARGO_NET_GIT_FETCH_WITH_CLI=true cargo install --git https://github.com/GopinathMR/repo-fleet rfleet-cli
-```
-
-Homebrew, once the repo is public and the tap exists (see [docs/homebrew-tap.md](docs/homebrew-tap.md)):
+Homebrew (macOS, Apple Silicon and Intel; installs zsh completion too):
 
 ```sh
 brew install GopinathMR/tap/rfleet
 ```
 
-zsh completion:
+From source:
 
 ```sh
-rfleet completion zsh > "${fpath[1]}/_rfleet"
+cargo install --git https://github.com/GopinathMR/repo-fleet rfleet-cli
+rfleet completion zsh > "${fpath[1]}/_rfleet"   # zsh completion
 ```
+
+Prebuilt tarballs are on the [releases page](https://github.com/GopinathMR/repo-fleet/releases).
+Every release updates the tap automatically; see [docs/homebrew-tap.md](docs/homebrew-tap.md).
 
 Needs `git` on `PATH`. The `gh` CLI is not required.
 
