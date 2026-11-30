@@ -29,7 +29,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
 | Term | Meaning |
 |------|---------|
 | mirror | A directory holding one clone of every repo, each on its default branch, plus `.rfleet/manifest.toml`. |
-| workspace base dir | The directory holding all workspaces: `workspace_base_dir` in the manifest, relative to the mirror. Default `sandbox/workspaces`. |
+| workspace base dir | The directory holding all workspaces: `workspace_base_dir` in the manifest, relative to the mirror or absolute. Default `../dev-sandbox/workspaces`, a sibling of the mirror, so the mirror holds only clones and `.rfleet/`. |
 | workspace | `{workspace base dir}/{name}`, with `.rfleet/workspace.toml`. One per feature or task. |
 | symlink repo | A workspace entry that links to the mirror clone. Read-only context, nothing copied. |
 | worktree repo | A workspace entry that is a `git worktree` of the mirror clone, on a branch named after the workspace. |
@@ -87,7 +87,7 @@ rfleet mirror init [DESTINATION_DIR] [--scan-dir <SCAN_DIR>]
 | `[DESTINATION_DIR]` | Mirror directory [default: current directory] |
 | `--scan-dir <SCAN_DIR>` | Add every git repo or worktree found directly under this directory |
 
-- Creates the directory if needed. A new manifest gets `workspace_base_dir = "sandbox/workspaces"`.
+- Creates the directory if needed. A new manifest gets `workspace_base_dir = "../dev-sandbox/workspaces"`.
   An existing manifest is never overwritten.
 - `--scan-dir` looks one level deep. Each child with a `.git` directory or file is read with
   `git remote get-url origin` and added as with `mirror add-repo`. Several worktrees of one
@@ -539,7 +539,7 @@ leaves a half-written file.
 
 ```toml
 [manifest]
-workspace_base_dir = "sandbox/workspaces"
+workspace_base_dir = "../dev-sandbox/workspaces"   # relative to the mirror, or absolute
 
 [[repo]]
 name = "api"

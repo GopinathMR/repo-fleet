@@ -87,7 +87,7 @@ impl Mirror {
             return Err(Error::NotInMirror(dir));
         }
         let manifest: Manifest = config::load(&path)?;
-        let workspace_base_dir = dir.join(&manifest.manifest.workspace_base_dir);
+        let workspace_base_dir = normalize(&dir.join(&manifest.manifest.workspace_base_dir));
         Ok(Mirror {
             dir,
             workspace_base_dir,
@@ -316,9 +316,26 @@ fn default_branch(repo: &Path) -> Result<String> {
     Ok(full.strip_prefix("origin/").unwrap_or(&full).to_string())
 }
 
+/// Resolve `.` and `..` without touching the filesystem (the dir may not exist yet).
+fn normalize(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for c in path.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
-    use super::parse_spec;
+    use super::{normalize, parse_spec};
+    use std::path::Path;
 
     #[test]
     fn owner_name_becomes_github_url() {
@@ -345,5 +362,13 @@ mod tests {
         for spec in ["api", "a/b/c", "acme/", "/acme/..", ".."] {
             assert!(parse_spec(spec).is_err(), "{spec}");
         }
+    }
+
+    #[test]
+    fn normalize_resolves_parent_dirs() {
+        assert_eq!(
+            normalize(Path::new("/a/mirror/../dev-sandbox/./workspaces")),
+            Path::new("/a/dev-sandbox/workspaces")
+        );
     }
 }

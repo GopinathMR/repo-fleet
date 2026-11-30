@@ -13,13 +13,14 @@ fn init_creates_manifest_once() {
     let manifest = fx.mirror_dir().join(".rfleet/manifest.toml");
     let text = fs::read_to_string(&manifest).unwrap();
     assert!(
-        text.contains("[manifest]") && text.contains("workspace_base_dir = \"sandbox/workspaces\"")
+        text.contains("[manifest]")
+            && text.contains("workspace_base_dir = \"../dev-sandbox/workspaces\"")
     );
 
     let mirror = init.into_inner();
     assert_eq!(
         mirror.workspace_base_dir(),
-        fx.mirror_dir().join("sandbox/workspaces")
+        fx.root().join("dev-sandbox/workspaces")
     );
 
     assert!(!Mirror::init(fx.mirror_dir()).unwrap().created());

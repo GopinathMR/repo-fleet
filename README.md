@@ -53,22 +53,26 @@ than pick up stale work. The one exception is a branch the same workspace kept w
 ## How it fits together
 
 ```
-~/src/mirror/                     # the mirror: one clone of every repo
-├── .rfleet/
-│   ├── manifest.toml             # repos + workspace_base_dir
-│   └── templates/backend.toml    # named sets of repos
-├── ws-root/  api/  web/  infra/  # clones on their default branch
-└── sandbox/workspaces/           # workspace_base_dir
-    └── checkout-v2/              # one workspace per feature; itself a worktree of
-        │                         #   ws-root (the template repo) on branch checkout-v2
-        ├── CLAUDE.md  MEMORY.md  # shared agent context, from ws-root
+~/src/
+├── mirror/                           # the mirror: one clone of every repo, nothing else
+│   ├── .rfleet/
+│   │   ├── manifest.toml             # repos + workspace_base_dir
+│   │   └── templates/backend.toml    # named sets of repos
+│   └── ws-root/  api/  web/  infra/  # clones on their default branch
+└── dev-sandbox/workspaces/           # workspace_base_dir (default ../dev-sandbox/workspaces)
+    └── checkout-v2/                  # one workspace per feature; itself a worktree of
+        │                             #   ws-root (the template repo) on branch checkout-v2
+        ├── CLAUDE.md  MEMORY.md      # shared agent context, from ws-root
         ├── .rfleet/workspace.toml
         ├── api   -> worktree on branch checkout-v2
         ├── web   -> ~/src/mirror/web (symlink, read-only context)
         └── infra -> ~/src/mirror/infra
 ```
 
-Point your agent at `sandbox/workspaces/checkout-v2/`. It sees the shared `CLAUDE.md` and
+Workspaces live beside the mirror, not inside it, so the mirror stays a plain directory of
+clones. Point `workspace_base_dir` in the manifest elsewhere (relative or absolute) to move them.
+
+Point your agent at `~/src/dev-sandbox/workspaces/checkout-v2/`. It sees the shared `CLAUDE.md` and
 `MEMORY.md`, plus `api`, `web` and `infra` and nothing else. Its commits land on `checkout-v2`
 in `api` (and in `ws-root`, if it updates the shared notes).
 
