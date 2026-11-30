@@ -4,7 +4,7 @@
 class Rfleet < Formula
   desc "Mirror git repos once, then build lightweight multi-repo workspaces"
   homepage "https://github.com/GopinathMR/repo-fleet"
-  version "0.1.0"
+  version "0.1.1"
   license "Apache-2.0"
 
   on_arm do
