@@ -12,7 +12,7 @@ pub(crate) const DIR: &str = ".rfleet";
 pub(crate) const MANIFEST: &str = "manifest.toml";
 pub(crate) const WORKSPACE: &str = "workspace.toml";
 pub(crate) const TEMPLATES: &str = "templates";
-pub(crate) const DEFAULT_WORKSPACE_BASE_DIR: &str = "sandbox/workspaces";
+pub(crate) const DEFAULT_WORKSPACE_BASE_DIR: &str = "../dev-sandbox/workspaces";
 
 pub(crate) fn manifest_path(mirror_dir: &Path) -> PathBuf {
     mirror_dir.join(DIR).join(MANIFEST)
@@ -31,7 +31,8 @@ pub(crate) struct Manifest {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct ManifestHeader {
-    /// Relative to the mirror dir (or absolute).
+    /// Relative to the mirror dir (or absolute). Defaults to a sibling of the mirror, so the
+    /// mirror holds only `.rfleet/` and the clones.
     pub workspace_base_dir: PathBuf,
 }
 
@@ -175,7 +176,7 @@ mod tests {
             "false is omitted"
         );
         assert!(text.contains("[manifest]"));
-        assert!(text.contains("workspace_base_dir = \"sandbox/workspaces\""));
+        assert!(text.contains("workspace_base_dir = \"../dev-sandbox/workspaces\""));
         assert!(text.contains("[[repo]]"));
         let back: Manifest = toml::from_str(&text).unwrap();
         assert_eq!(back.repo, m.repo);

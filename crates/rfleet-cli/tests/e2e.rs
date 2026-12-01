@@ -79,7 +79,7 @@ fn full_flow() {
 
     let init = rfleet(&mirror, &["workspace", "init", "feat"]);
     let ws = Path::new(&stdout(&init)).to_path_buf();
-    assert_eq!(ws, mirror.join("sandbox/workspaces/feat"));
+    assert_eq!(ws, root.join("dev-sandbox/workspaces/feat"));
 
     assert!(rfleet(&ws, &["workspace", "add-repo", "api"])
         .status

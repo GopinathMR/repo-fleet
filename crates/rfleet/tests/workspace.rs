@@ -29,7 +29,7 @@ fn init_creates_workspace_file_once() {
     let init = mirror(&fx).init_workspace("feat").unwrap();
     assert!(init.created());
     let ws = init.into_inner();
-    assert_eq!(ws.dir(), fx.mirror_dir().join("sandbox/workspaces/feat"));
+    assert_eq!(ws.dir(), fx.root().join("dev-sandbox/workspaces/feat"));
 
     let path = ws.dir().join(".rfleet/workspace.toml");
     let text = fs::read_to_string(&path).unwrap();

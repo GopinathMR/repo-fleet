@@ -6,6 +6,7 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `crates/rfleet` = library (all behavior), `crates/rfleet-cli` = bin `rfleet` (parse, print, exit codes).
 - Handles: `Mirror` (dir, abs workspace base dir, manifest) and `Workspace` (owns its `Mirror`).
   Resolve once, then call methods. Never add a function that takes `cwd` and re-walks.
+- Workspace base dir defaults to `../dev-sandbox/workspaces` (sibling of mirror; mirror = clones + `.rfleet/` only). `Mirror::open` resolves `..` lexically so printed paths have no `..`. Old manifests keep their value.
 - `RepoState` is computed once (one `git fetch`) and passed into `remove_repo`/`reset_repo`/`reset`/`remove`;
   those re-check the guard against it. Keep it that way so `--dry-run`, the `--force` warning and the guard agree.
 - Only `git.rs` spawns processes. Status rules are a pure fn (`status::classify`), unit-tested in a table;
