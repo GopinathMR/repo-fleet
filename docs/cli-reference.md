@@ -107,9 +107,11 @@ rfleet mirror add-repo <REPO>
 |-------------------|-------------|
 | `<REPO>` | owner/name on GitHub, or a git URL |
 
-- `owner/name` becomes `https://github.com/owner/name.git`. Anything with a `:`, or starting
-  with `/` or `.`, is used as a git URL or path as given. The repo name is the URL's last
+- `owner/name` becomes `git@github.com:owner/name.git` (SSH). Anything with a `:`, or starting
+  with `/` or `.`, is used as a git URL or path as given, so `git@github.com:org/name.git`
+  clones over SSH and an `https://` URL clones over HTTPS. The repo name is the URL's last
   segment without `.git`.
+- If the repo is already in the mirror, its existing `origin` URL is kept.
 - If `{mirror}/{name}` doesn't exist, the repo is cloned there. A failed clone leaves nothing
   behind.
 - If it exists, the default branch is checked out and pulled from `origin`.
@@ -544,12 +546,12 @@ workspace_base_dir = "../dev-sandbox/workspaces"   # relative to the mirror, or 
 [[repo]]
 name = "api"
 default_branch = "main"
-remote_url = "https://github.com/acme/api.git"
+remote_url = "git@github.com:acme/api.git"
 
 [[repo]]
 name = "ws-root"
 default_branch = "main"
-remote_url = "https://github.com/acme/ws-root.git"
+remote_url = "git@github.com:acme/ws-root.git"
 workspace_template_repo = true   # set by mirror set-ws-template; omitted otherwise
 ```
 

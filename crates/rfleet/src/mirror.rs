@@ -276,7 +276,7 @@ impl Mirror {
     }
 }
 
-/// `owner/name` → GitHub https URL; anything that looks like a URL or path is used as-is.
+/// `owner/name` → GitHub SSH URL (`git@github.com:owner/name.git`); anything that looks like a URL or path is used as-is.
 pub(crate) fn parse_spec(spec: &str) -> Result<(String, String)> {
     let is_url = spec.contains(':') || spec.starts_with('/') || spec.starts_with('.');
     let (name, url) = if is_url {
@@ -290,7 +290,7 @@ pub(crate) fn parse_spec(spec: &str) -> Result<(String, String)> {
         match spec.split_once('/') {
             Some((owner, name)) if !owner.is_empty() && !name.contains('/') => (
                 name.to_string(),
-                format!("https://github.com/{owner}/{name}.git"),
+                format!("git@github.com:{owner}/{name}.git"),
             ),
             _ => (String::new(), String::new()),
         }
@@ -338,10 +338,10 @@ mod tests {
     use std::path::Path;
 
     #[test]
-    fn owner_name_becomes_github_url() {
+    fn owner_name_becomes_github_ssh_url() {
         assert_eq!(
             parse_spec("acme/api").unwrap(),
-            ("api".into(), "https://github.com/acme/api.git".into())
+            ("api".into(), "git@github.com:acme/api.git".into())
         );
     }
 

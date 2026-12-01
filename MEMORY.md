@@ -31,6 +31,7 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 ## Tests
 - No network: `tests/common` builds bare repos under a tempdir and uses `file://` URLs as origin;
   `Mirror::add_repo` accepts URLs as well as `owner/name` for this reason.
+- `owner/name` shorthand expands to `git@github.com:owner/name.git` (SSH, not https). Full URLs and scanned origins used verbatim; existing clone keeps its origin.
 - Test git calls pass `-c user.name … -c commit.gpgsign=false`, so the user's git config can't break them.
 - `crates/rfleet-cli/tests/e2e.rs` drives the real binary; set `PWD` alongside `current_dir`.
 - `cli::tests::cli_reference_doc_matches_help` fails if `docs/cli-reference.md` lacks a ``### `rfleet …` ``
