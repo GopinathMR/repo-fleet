@@ -117,7 +117,7 @@ fn root_is_refused_by_member_commands() {
         ws.add_repo("ws-root", Mode::Link),
         Err(Error::RootRepo(_))
     ));
-    assert!(matches!(ws.edit("ws-root"), Err(Error::RootRepo(_))));
+    assert!(matches!(ws.edit("ws-root", None), Err(Error::RootRepo(_))));
     assert!(matches!(
         ws.remove_repo(&root, Force::Yes),
         Err(Error::RootRepo(_))

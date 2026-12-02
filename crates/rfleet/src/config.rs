@@ -95,7 +95,10 @@ pub struct WorkspaceRepo {
     pub name: String,
     #[serde(rename = "type")]
     pub kind: RepoKind,
-    /// A forced reset kept this repo's `{workspace}` branch; `edit` may reuse it.
+    /// Branch of this repo's worktree. Absent (older files) → the workspace name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_name: Option<String>,
+    /// A forced reset kept this repo's `worktree_name` branch; `edit` may reuse it.
     #[serde(default, skip_serializing_if = "is_false")]
     pub kept_branch: bool,
 }

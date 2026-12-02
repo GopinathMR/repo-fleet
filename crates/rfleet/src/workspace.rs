@@ -72,6 +72,7 @@ impl Mirror {
         file.repo.push(WorkspaceRepo {
             name: template.name.clone(),
             kind: RepoKind::Root,
+            worktree_name: Some(name.into()),
             kept_branch: false,
         });
         let ws = Workspace {
@@ -79,7 +80,7 @@ impl Mirror {
             mirror: self,
             file,
         };
-        ws.add_worktree(&template, false)?;
+        ws.add_worktree(&template, name, false)?;
         let src = ws.mirror.repo_dir(&template.name);
         let done = config::create_new(&workspace_path(&ws.dir), &ws.file)
             .and_then(|_| exclude(&src, "/.rfleet/"));
@@ -123,7 +124,7 @@ impl Workspace {
         &self.dir
     }
 
-    /// Also the branch name used for every worktree in this workspace.
+    /// Also the default worktree branch (see [`WorkspaceRepo::worktree_name`]).
     pub fn name(&self) -> &str {
         &self.file.workspace.name
     }
@@ -169,17 +170,16 @@ impl Workspace {
             .ok_or_else(|| Error::NotInThisWorkspace(name.into()))
     }
 
-    pub(crate) fn set_kind(&mut self, name: &str, kind: RepoKind, kept_branch: bool) -> Result<()> {
-        match self.file.repo.iter_mut().find(|r| r.name == name) {
-            Some(r) => {
-                r.kind = kind;
-                r.kept_branch = kept_branch;
-            }
-            None => self.file.repo.push(WorkspaceRepo {
-                name: name.into(),
-                kind,
-                kept_branch,
-            }),
+    /// The branch of repo `name`'s worktree: its `worktree_name`, else the workspace name.
+    pub fn worktree_name(&self, name: &str) -> Result<&str> {
+        let entry = self.entry(name)?;
+        Ok(entry.worktree_name.as_deref().unwrap_or(self.name()))
+    }
+
+    pub(crate) fn set_entry(&mut self, entry: WorkspaceRepo) -> Result<()> {
+        match self.file.repo.iter_mut().find(|r| r.name == entry.name) {
+            Some(r) => *r = entry,
+            None => self.file.repo.push(entry),
         }
         self.save()
     }
@@ -210,37 +210,41 @@ impl Workspace {
         match mode {
             Mode::Link => {
                 self.link(name)?;
-                self.set_kind(name, RepoKind::Symlink, false)?;
+                self.set_entry(entry(name, RepoKind::Symlink, None))?;
                 Ok(Added::Linked)
             }
             Mode::Edit => {
-                self.add_worktree(&repo, false)?;
-                self.set_kind(name, RepoKind::Worktree, false)?;
+                let branch = self.name().to_string();
+                self.add_worktree(&repo, &branch, false)?;
+                self.set_entry(entry(name, RepoKind::Worktree, Some(branch)))?;
                 Ok(Added::Worktree)
             }
         }
     }
 
-    /// Replace a repo's symlink with a worktree on branch `{workspace name}`, reusing that
-    /// branch if it already exists. Already a worktree → [`Added::AlreadyPresent`].
-    pub fn edit(&mut self, name: &str) -> Result<Added> {
+    /// Replace a repo's symlink with a worktree on branch `worktree_name`, default the
+    /// workspace name (or the branch a forced reset kept). The kept branch is resumed only
+    /// under its own name. Already a worktree → [`Added::AlreadyPresent`].
+    pub fn edit(&mut self, name: &str, worktree_name: Option<&str>) -> Result<Added> {
         let entry = self.entry(name)?;
         match entry.kind {
             RepoKind::Worktree => return Ok(Added::AlreadyPresent),
             RepoKind::Root => return Err(Error::RootRepo(name.into())),
             RepoKind::Symlink => {}
         }
-        let kept = entry.kept_branch;
+        let stored = self.worktree_name(name)?.to_string();
+        let branch = worktree_name.map_or(stored.clone(), str::to_string);
+        let kept = entry.kept_branch && branch == stored;
         let repo = self.mirror.repo(name)?.clone();
         let path = self.repo_path(name);
         if path.is_symlink() {
             fs::remove_file(&path)?;
         }
-        if let Err(e) = self.add_worktree(&repo, kept) {
+        if let Err(e) = self.add_worktree(&repo, &branch, kept) {
             let _ = self.link(name); // put the read-only view back
             return Err(e);
         }
-        self.set_kind(name, RepoKind::Worktree, false)?;
+        self.set_entry(self::entry(name, RepoKind::Worktree, Some(branch)))?;
         Ok(Added::Worktree)
     }
 
@@ -284,10 +288,10 @@ impl Workspace {
         Ok(())
     }
 
-    /// Create the worktree on branch `{workspace}`. A branch that already exists (locally or
-    /// on origin) is refused unless `kept` says this workspace's forced reset left it.
-    fn add_worktree(&self, repo: &MirrorRepo, kept: bool) -> Result<()> {
-        let branch = self.branch_for(repo)?;
+    /// Create the worktree on `branch`. A branch that already exists (locally or on origin)
+    /// is refused unless `kept` says this workspace's forced reset left it.
+    fn add_worktree(&self, repo: &MirrorRepo, branch: &str, kept: bool) -> Result<()> {
+        self.check_branch(repo, branch)?;
         let src = self.mirror.repo_dir(&repo.name);
         let path = self.repo_path(&repo.name);
         let path = git::path_arg(&path)?;
@@ -310,17 +314,33 @@ impl Workspace {
         Ok(())
     }
 
-    /// The worktree branch for `repo`: the workspace name. Refuses the repo's default
-    /// branch so teardown can never delete `main`.
-    pub(crate) fn branch_for(&self, repo: &MirrorRepo) -> Result<&str> {
-        if self.name() == repo.default_branch {
-            return Err(Error::Invalid {
-                kind: "workspace name",
-                value: self.name().into(),
-                reason: "matches the repo's default branch; worktrees need their own branch",
-            });
+    /// Refuse a worktree branch that is the repo's default branch (so teardown can never
+    /// delete `main`) or not a valid git branch name.
+    pub(crate) fn check_branch(&self, repo: &MirrorRepo, branch: &str) -> Result<()> {
+        let invalid = |reason| Error::Invalid {
+            kind: "worktree name",
+            value: branch.into(),
+            reason,
+        };
+        if branch == repo.default_branch {
+            return Err(invalid(
+                "matches the repo's default branch; worktrees need their own branch",
+            ));
         }
-        Ok(self.name())
+        let src = self.mirror.repo_dir(&repo.name);
+        if branch.starts_with('-') || !git::ok(&src, &["check-ref-format", "--branch", branch]) {
+            return Err(invalid("not a valid git branch name"));
+        }
+        Ok(())
+    }
+}
+
+pub(crate) fn entry(name: &str, kind: RepoKind, worktree_name: Option<String>) -> WorkspaceRepo {
+    WorkspaceRepo {
+        name: name.into(),
+        kind,
+        worktree_name,
+        kept_branch: false,
     }
 }
 

@@ -108,6 +108,9 @@ pub enum WorkspaceCmd {
     Edit {
         /// Repo name in this workspace
         repo: String,
+        /// Branch for the worktree instead of the workspace name
+        #[arg(long, value_name = "NAME")]
+        worktree_name: Option<String>,
     },
     /// Add every repo in a template
     ApplyTemplate {
