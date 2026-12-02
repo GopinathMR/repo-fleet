@@ -81,3 +81,50 @@ Show the user rfleet's message and don't edit the file. Common cases:
   `rfleet workspace edit <repo>` without `--worktree-name` to resume it, unless the user says
   otherwise.
 - `invalid worktree name …` → choose a valid branch name.
+
+## 4. After opening a PR from a managed repo
+
+Only for a repo that is managed (step 1) and a `worktree`. Run commands from the workspace
+folder.
+
+Right after `gh pr create` succeeds, check the repo:
+
+```sh
+rfleet workspace status-repo <repo>
+```
+
+- `local-dirty` → tell the user there is uncommitted work left in `<repo>`, so you won't watch
+  the PR. Stop.
+- Anything else → watch the PR. Start this with the Bash tool's `run_in_background` so the
+  conversation isn't blocked; you're notified when it exits:
+
+  ```sh
+  until s=$(gh pr view <pr-url> --json state -q .state) && [ "$s" != OPEN ]; do sleep 60; done; echo "$s"
+  ```
+
+  It prints `MERGED` or `CLOSED`. One watch per PR. The watch ends with the session; nothing
+  carries over.
+
+When the watch prints:
+
+- `MERGED` → run the cleanup below.
+- `CLOSED` → tell the user the PR was closed without merging, and leave `<repo>` as a worktree.
+
+When the user asks you to merge a PR for a managed repo, run the cleanup right after
+`gh pr merge` succeeds. Don't merge PRs unless asked.
+
+### Cleanup after a merge
+
+```sh
+base=$(gh pr view <pr-url> --json baseRefName -q .baseRefName)   # usually main
+rfleet mirror --repo=<repo> git pull origin "$base"
+rfleet workspace reset-repo <repo>
+```
+
+1. The pull brings the shared mirror clone up to date, so the symlink will show the merged code.
+   If it fails, show the error and stop; don't run `reset-repo`.
+2. `reset-repo` prints `<repo>: back to symlink (merged branch <name> deleted)`. Tell the user
+   `<repo>` is a read-only symlink again.
+3. If `reset-repo` refuses (`<repo> is local-dirty; pass --force …`, or unmerged commits), show
+   rfleet's message and leave `<repo>` as a worktree. Never add `--force` unless the user asks:
+   it throws away their work.
