@@ -1,0 +1,16 @@
+{
+  "description": "Block Edit/Write/NotebookEdit on repos that are symlinks to the shared rfleet mirror.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rfleet hook pre-tool-use 2>/dev/null || true"
+          }
+        ]
+      }
+    ]
+  }
+}

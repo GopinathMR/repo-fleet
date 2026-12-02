@@ -7,7 +7,7 @@ use crate::config::{
 };
 use crate::discover::{self, Found};
 use crate::error::check_name;
-use crate::mirror::{Init, Mirror};
+use crate::mirror::{normalize, Init, Mirror};
 use crate::template::Template;
 use crate::{git, Error, MirrorRepo, Result};
 
@@ -111,7 +111,7 @@ impl Workspace {
 
     /// Find the workspace containing `start` (or `start` itself).
     pub fn discover(start: impl AsRef<Path>) -> Result<Workspace> {
-        let start = std::path::absolute(start)?;
+        let start = normalize(&std::path::absolute(start)?);
         let Some(Found::Workspace(dir)) = discover::walk(&start) else {
             return Err(Error::NotInWorkspace(start));
         };
@@ -160,6 +160,20 @@ impl Workspace {
             Some(root) => exclude(&self.mirror.repo_dir(root), &format!("/{name}")),
             None => Ok(()),
         }
+    }
+
+    /// The repo `path` falls in when it is `{dir}/{repo}/…` and `repo` is listed with
+    /// `type = "symlink"`. `path` is absolute; `..` is resolved lexically, and nothing touches
+    /// the filesystem. Worktree and root repos, `.rfleet/`, unlisted folders and paths outside
+    /// the workspace → `None`.
+    pub fn symlink_repo_for(&self, path: &Path) -> Option<&str> {
+        let path = normalize(path);
+        let first = path.strip_prefix(&self.dir).ok()?.components().next()?;
+        self.file
+            .repo
+            .iter()
+            .find(|r| r.kind == RepoKind::Symlink && first.as_os_str() == r.name.as_str())
+            .map(|r| r.name.as_str())
     }
 
     pub(crate) fn entry(&self, name: &str) -> Result<&WorkspaceRepo> {

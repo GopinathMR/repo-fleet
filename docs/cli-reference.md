@@ -22,6 +22,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
   [rm-repo](#rfleet-workspace-rm-repo), [reset-repo](#rfleet-workspace-reset-repo),
   [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git)
 - [completion](#completion): [zsh](#rfleet-completion-zsh)
+- [hook](#hook): [pre-tool-use](#rfleet-hook-pre-tool-use)
 - [Files](#files)
 
 ## Concepts
@@ -560,6 +561,37 @@ rfleet completion zsh > "${fpath[1]}/_rfleet"
 ```
 
 Then restart the shell, or run `autoload -U compinit && compinit`.
+
+## hook
+
+Hooks for coding agents, used by the rfleet Claude Code plugin
+
+### `rfleet hook pre-tool-use`
+
+Claude Code PreToolUse hook: deny file edits in symlinked repos (event JSON on stdin)
+
+```
+rfleet hook pre-tool-use < event.json
+```
+
+- Reads a Claude Code PreToolUse event from stdin and takes the file from
+  `tool_input.file_path` (or `tool_input.notebook_path`), relative to `cwd` if not absolute.
+- Walks up from that file to the nearest `.rfleet/workspace.toml`. If the file is
+  `{workspace}/{repo}/…` and `repo` is listed with `type = "symlink"`, stdout is a deny decision:
+
+  ```json
+  {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+    "permissionDecisionReason": "api is a read-only symlink to the shared mirror clone; … Run `rfleet workspace edit api --worktree-name <name>` first …"}}
+  ```
+
+- Everything else prints nothing, which allows the edit: worktree and root repos, files in the
+  workspace folder itself, folders not listed in `workspace.toml`, files with no
+  `.rfleet/workspace.toml` above them (including mirror clones), and events without a path.
+- Malformed input or an unreadable `workspace.toml` also allows. The exit code is always `0`.
+- The plugin's `hooks/hooks.json` runs it for `Edit|Write|MultiEdit|NotebookEdit` as
+  `rfleet hook pre-tool-use 2>/dev/null || true`. If `rfleet` is missing or too old to have this
+  command, the edit is allowed silently instead of blocked (Claude Code treats exit `2` from a
+  PreToolUse hook as a block).
 
 ## Files
 

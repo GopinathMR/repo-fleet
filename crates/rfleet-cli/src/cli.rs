@@ -29,6 +29,9 @@ pub enum Command {
     /// Generate shell completion scripts
     #[command(subcommand)]
     Completion(CompletionCmd),
+    /// Hooks for coding agents, used by the rfleet Claude Code plugin
+    #[command(subcommand)]
+    Hook(HookCmd),
 }
 
 #[derive(Args)]
@@ -188,6 +191,12 @@ pub enum WorkspaceCmd {
 pub enum CompletionCmd {
     /// Print the zsh completion script
     Zsh,
+}
+
+#[derive(Subcommand)]
+pub enum HookCmd {
+    /// Claude Code PreToolUse hook: deny file edits in symlinked repos (event JSON on stdin)
+    PreToolUse,
 }
 
 #[cfg(test)]

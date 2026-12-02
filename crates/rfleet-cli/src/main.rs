@@ -1,4 +1,5 @@
 mod cli;
+mod hook;
 mod mirror;
 mod template;
 mod workspace;
@@ -8,7 +9,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
-use cli::{Cli, Command, CompletionCmd};
+use cli::{Cli, Command, CompletionCmd, HookCmd};
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
@@ -32,6 +33,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Mirror(args) => mirror::run(args),
         Command::Template(cmd) => template::run(cmd),
         Command::Workspace(cmd) => workspace::run(cmd),
+        Command::Hook(HookCmd::PreToolUse) => Ok(hook::pre_tool_use()),
         Command::Completion(CompletionCmd::Zsh) => {
             let mut cmd = Cli::command();
             clap_complete::generate(

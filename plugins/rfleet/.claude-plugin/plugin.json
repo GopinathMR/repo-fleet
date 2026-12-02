@@ -2,6 +2,9 @@
   "name": "rfleet",
   "description": "Work safely in rfleet workspaces: make symlinked repos editable before changing them, block edits to the shared mirror, and return merged repos to symlinks.",
   "version": "0.1.4",
+  "author": {
+    "name": "GopinathMR"
+  },
   "homepage": "https://github.com/GopinathMR/repo-fleet",
   "license": "Apache-2.0"
 }

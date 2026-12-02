@@ -183,3 +183,72 @@ fn template_repo_flow() {
     assert!(rfleet(&ws, &["workspace", "rm"]).status.success());
     assert!(!ws.exists());
 }
+
+/// Run `rfleet hook pre-tool-use` with an Edit event for `file`; returns (exit code, stdout).
+fn hook(file: &Path) -> (Option<i32>, String) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let event = format!(
+        r#"{{"hook_event_name":"PreToolUse","cwd":"/","tool_name":"Edit","tool_input":{{"file_path":{:?}}}}}"#,
+        file.to_str().unwrap()
+    );
+    let mut child = Command::new(env!("CARGO_BIN_EXE_rfleet"))
+        .args(["hook", "pre-tool-use"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    (out.status.code(), stdout(&out))
+}
+
+#[test]
+fn hook_denies_edits_in_symlinked_repos_only() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    let (api, web) = (remote(root, "api"), remote(root, "web"));
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for url in [&api, &web] {
+        assert!(rfleet(&mirror, &["mirror", "add-repo", url])
+            .status
+            .success());
+    }
+    let ws = Path::new(&stdout(&rfleet(&mirror, &["workspace", "init", "feat"]))).to_path_buf();
+    assert!(rfleet(&ws, &["workspace", "add-repo", "api"])
+        .status
+        .success());
+    assert!(rfleet(&ws, &["workspace", "add-repo", "web", "--edit"])
+        .status
+        .success());
+
+    let (code, out) = hook(&ws.join("api/src/lib.rs"));
+    assert_eq!(code, Some(0));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    let reason = v["hookSpecificOutput"]["permissionDecisionReason"]
+        .as_str()
+        .unwrap();
+    assert!(reason.contains("rfleet workspace edit api --worktree-name <name>"));
+
+    // Worktree repo, mirror clone path (not managed) and a plain dir: allowed, silently.
+    for file in [
+        ws.join("web/README.md"),
+        mirror.join("api/README.md"),
+        root.join("elsewhere/x.rs"),
+    ] {
+        assert_eq!(hook(&file), (Some(0), String::new()), "{}", file.display());
+    }
+
+    // After `edit`, the same file is allowed.
+    assert!(rfleet(&ws, &["workspace", "edit", "api"]).status.success());
+    assert_eq!(hook(&ws.join("api/src/lib.rs")), (Some(0), String::new()));
+}

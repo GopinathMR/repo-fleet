@@ -151,6 +151,7 @@ rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
                   rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
                   reset [--force] | rm [--force]
 rfleet completion zsh
+rfleet hook pre-tool-use          # for the Claude Code plugin; event JSON on stdin
 ```
 
 Every command, option, output line and file format is described in

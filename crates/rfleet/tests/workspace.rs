@@ -239,3 +239,36 @@ fn git_runs_in_worktrees_and_optionally_links() {
     let r = ws.git(&args(&["no-such-command"]), true, |_| {}).unwrap();
     assert_eq!(r.failed, ["api", "web"]);
 }
+
+#[test]
+fn symlink_repo_for_names_only_listed_symlinks_inside_the_workspace() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link, None).unwrap();
+    ws.add_repo("web", Mode::Edit, None).unwrap();
+    let d = ws.dir().to_path_buf();
+    let mirror_api = fx.mirror_dir().join("api/src/x.rs");
+
+    for (path, want) in [
+        (d.join("api/src/x.rs"), Some("api")),
+        (d.join("api"), Some("api")),
+        (d.join("web/../api/new.rs"), Some("api")),
+        (d.join("web/src/x.rs"), None), // worktree
+        (d.join("CLAUDE.md"), None),    // workspace folder itself
+        (d.join(".rfleet/workspace.toml"), None),
+        (d.join("scratch/notes.md"), None), // not listed
+        (d.join("api/../web/x.rs"), None),
+        (mirror_api, None), // mirror clone: not managed
+        (fx.root().join("elsewhere/x"), None),
+    ] {
+        assert_eq!(ws.symlink_repo_for(&path), want, "{}", path.display());
+    }
+}
+
+#[test]
+fn discover_resolves_dot_dot() {
+    let fx = Fixture::new();
+    let ws = workspace(&fx, "feat");
+    let found = Workspace::discover(ws.dir().join("x/../.rfleet")).unwrap();
+    assert_eq!(found.dir(), ws.dir());
+}

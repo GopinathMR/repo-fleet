@@ -98,7 +98,7 @@ impl Mirror {
     /// Find the mirror from `start` or any parent. From inside a workspace, follows its
     /// `manifest_dir` back to the mirror.
     pub fn discover(start: impl AsRef<Path>) -> Result<Mirror> {
-        let start = std::path::absolute(start)?;
+        let start = normalize(&std::path::absolute(start)?);
         match discover::walk(&start) {
             Some(Found::Mirror(dir)) => Mirror::open(dir),
             Some(Found::Workspace(dir)) => {
@@ -327,7 +327,7 @@ fn default_branch(repo: &Path) -> Result<String> {
 }
 
 /// Resolve `.` and `..` without touching the filesystem (the dir may not exist yet).
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
     for c in path.components() {
