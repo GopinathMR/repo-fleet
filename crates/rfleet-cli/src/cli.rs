@@ -197,6 +197,8 @@ pub enum CompletionCmd {
 pub enum HookCmd {
     /// Claude Code PreToolUse hook: deny file edits in symlinked repos (event JSON on stdin)
     PreToolUse,
+    /// Claude Code SessionStart hook: tell the agent it is in an rfleet workspace (event JSON on stdin)
+    SessionStart,
 }
 
 #[cfg(test)]

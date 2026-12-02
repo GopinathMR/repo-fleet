@@ -22,7 +22,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
   [rm-repo](#rfleet-workspace-rm-repo), [reset-repo](#rfleet-workspace-reset-repo),
   [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git)
 - [completion](#completion): [zsh](#rfleet-completion-zsh)
-- [hook](#hook): [pre-tool-use](#rfleet-hook-pre-tool-use)
+- [hook](#hook): [pre-tool-use](#rfleet-hook-pre-tool-use), [session-start](#rfleet-hook-session-start)
 - [Files](#files)
 
 ## Concepts
@@ -592,6 +592,29 @@ rfleet hook pre-tool-use < event.json
   `rfleet hook pre-tool-use 2>/dev/null || true`. If `rfleet` is missing or too old to have this
   command, the edit is allowed silently instead of blocked (Claude Code treats exit `2` from a
   PreToolUse hook as a block).
+
+### `rfleet hook session-start`
+
+Claude Code SessionStart hook: tell the agent it is in an rfleet workspace (event JSON on stdin)
+
+```
+rfleet hook session-start < event.json
+```
+
+- Reads a Claude Code SessionStart event from stdin and walks up from its `cwd` to the nearest
+  `.rfleet/workspace.toml`.
+- Inside a workspace, stdout is context for the agent: the workspace name and folder, each repo
+  with its type (`api (symlink), web (worktree)`), and an instruction to load the `rfleet` skill
+  before changing files in those repos:
+
+  ```json
+  {"hookSpecificOutput": {"hookEventName": "SessionStart",
+    "additionalContext": "This session is in rfleet workspace `feat` at … Repos managed here: api (symlink), web (worktree). Before creating or changing any file in one of these repos, load the `rfleet` skill …"}}
+  ```
+
+- Outside a workspace, or on malformed input, it prints nothing. The exit code is always `0`.
+- The plugin's `hooks/hooks.json` runs it on every session start as
+  `rfleet hook session-start 2>/dev/null || true`.
 
 ## Files
 

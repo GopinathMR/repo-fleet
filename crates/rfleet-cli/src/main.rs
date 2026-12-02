@@ -33,7 +33,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Mirror(args) => mirror::run(args),
         Command::Template(cmd) => template::run(cmd),
         Command::Workspace(cmd) => workspace::run(cmd),
-        Command::Hook(HookCmd::PreToolUse) => Ok(hook::pre_tool_use()),
+        Command::Hook(HookCmd::PreToolUse) => Ok(hook::run(hook::pre_tool_use)),
+        Command::Hook(HookCmd::SessionStart) => Ok(hook::run(hook::session_start)),
         Command::Completion(CompletionCmd::Zsh) => {
             let mut cmd = Cli::command();
             clap_complete::generate(
