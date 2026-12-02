@@ -22,18 +22,32 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
     let mut ws = Workspace::discover(cwd()?)?;
     match cmd {
         WorkspaceCmd::Init { .. } => unreachable!("handled above"),
-        WorkspaceCmd::AddRepo { repo, edit } => {
-            let added = ws.add_repo(&repo, mode(edit))?;
-            report(&repo, added);
+        WorkspaceCmd::AddRepo {
+            repo,
+            edit,
+            worktree_name,
+        } => {
+            let added = ws.add_repo(&repo, mode(edit), worktree_name.as_deref())?;
+            report(&ws, &repo, added);
+            let linked = ws
+                .repos()
+                .iter()
+                .any(|r| r.name == repo && r.kind == RepoKind::Symlink);
+            if edit && added == Added::AlreadyPresent && linked {
+                eprintln!("{repo}: is a symlink; use `rfleet workspace edit {repo}` to make it a worktree");
+            }
         }
-        WorkspaceCmd::Edit { repo } => {
-            let added = ws.edit(&repo)?;
-            report(&repo, added);
+        WorkspaceCmd::Edit {
+            repo,
+            worktree_name,
+        } => {
+            let added = ws.edit(&repo, worktree_name.as_deref())?;
+            report(&ws, &repo, added);
         }
         WorkspaceCmd::ApplyTemplate { template, edit } => {
             let t = ws.mirror().template(&template)?;
             for (repo, added) in ws.apply_template(&t, mode(edit))? {
-                report(&repo, added);
+                report(&ws, &repo, added);
             }
         }
         WorkspaceCmd::Git {
@@ -80,7 +94,7 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                 warn_losses(&state);
             }
             ws.remove_repo(&state, force_of(force))?;
-            note_kept(&ws, &state);
+            note_kept(&state);
             eprintln!("removed {repo}");
         }
         WorkspaceCmd::ResetRepo { repo, force } => {
@@ -90,7 +104,7 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
             }
             let reset = ws.reset_repo(&state, force_of(force))?;
             if reset != Reset::Unchanged {
-                eprintln!("{repo}: {}", reset_msg(&ws, reset));
+                eprintln!("{repo}: {}", reset_msg(&state.branch, reset));
             }
         }
         WorkspaceCmd::Reset { force } => {
@@ -102,13 +116,13 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                     .for_each(warn_losses);
             }
             let report = ws.reset(&states, force_of(force))?;
-            for name in &report.reset {
-                let reset = if report.kept.contains(name) {
+            for state in states.iter().filter(|s| report.reset.contains(&s.name)) {
+                let reset = if report.kept.contains(&state.name) {
                     Reset::BranchKept
                 } else {
                     Reset::BranchDeleted
                 };
-                eprintln!("{name}: {}", reset_msg(&ws, reset));
+                eprintln!("{}: {}", state.name, reset_msg(&state.branch, reset));
             }
             for (name, status) in &report.skipped {
                 eprintln!("{name}: left as worktree ({status}); pass --force to reset");
@@ -123,7 +137,6 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                     .filter(|s| !s.status.removable())
                     .for_each(warn_losses);
             }
-            let name = ws.name().to_string();
             let kept: Vec<_> = states.iter().filter(|s| s.kept_branch).collect();
             match ws.remove(&states, force_of(force))? {
                 RemoveWorkspace::Removed => eprintln!("removed workspace"),
@@ -132,25 +145,26 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
                     dir.display()
                 ),
             }
-            for s in kept {
-                eprintln!("{}: branch {name} kept (unmerged work)", s.name);
-            }
+            kept.into_iter().for_each(note_kept);
         }
     }
     Ok(ExitCode::SUCCESS)
 }
 
-fn reset_msg(ws: &Workspace, reset: Reset) -> String {
+fn reset_msg(branch: &str, reset: Reset) -> String {
     match reset {
-        Reset::BranchKept => format!("back to symlink (branch {} kept)", ws.name()),
-        _ => format!("back to symlink (merged branch {} deleted)", ws.name()),
+        Reset::BranchKept => format!("back to symlink (branch {branch} kept)"),
+        _ => format!("back to symlink (merged branch {branch} deleted)"),
     }
 }
 
 /// After removing a symlink whose branch a forced reset kept.
-fn note_kept(ws: &Workspace, state: &RepoState) {
+fn note_kept(state: &RepoState) {
     if state.kept_branch {
-        eprintln!("{}: branch {} kept (unmerged work)", state.name, ws.name());
+        eprintln!(
+            "{}: branch {} kept (unmerged work)",
+            state.name, state.branch
+        );
     }
 }
 
@@ -191,10 +205,13 @@ fn mode(edit: bool) -> Mode {
     }
 }
 
-fn report(repo: &str, added: Added) {
+fn report(ws: &Workspace, repo: &str, added: Added) {
     match added {
         Added::Linked => eprintln!("{repo}: linked (read-only)"),
-        Added::Worktree => eprintln!("{repo}: worktree"),
+        Added::Worktree => {
+            let branch = ws.worktree_name(repo).unwrap_or(ws.name());
+            eprintln!("{repo}: worktree on branch {branch}")
+        }
         Added::AlreadyPresent => eprintln!("{repo}: already in workspace, unchanged"),
     }
 }

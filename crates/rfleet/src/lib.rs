@@ -7,7 +7,7 @@
 //! use rfleet::{Mode, Workspace};
 //!
 //! let mut ws = Workspace::discover(std::env::current_dir()?)?;
-//! ws.add_repo("api", Mode::Edit)?;
+//! ws.add_repo("api", Mode::Edit, None)?;
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 //!

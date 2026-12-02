@@ -48,14 +48,14 @@ fn mirror_reopen(fx: &Fixture) -> Mirror {
 fn add_repo_links_to_mirror_and_is_idempotent() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    assert_eq!(ws.add_repo("api", Mode::Link).unwrap(), Added::Linked);
+    assert_eq!(ws.add_repo("api", Mode::Link, None).unwrap(), Added::Linked);
 
     let link = ws.dir().join("api");
     assert_eq!(fs::read_link(&link).unwrap(), fx.mirror_dir().join("api"));
     assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
 
     assert_eq!(
-        ws.add_repo("api", Mode::Link).unwrap(),
+        ws.add_repo("api", Mode::Link, None).unwrap(),
         Added::AlreadyPresent
     );
     assert_eq!(ws.repos().len(), 1);
@@ -66,7 +66,7 @@ fn add_unknown_repo_fails_and_creates_nothing() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
     assert!(matches!(
-        ws.add_repo("ghost", Mode::Link),
+        ws.add_repo("ghost", Mode::Link, None),
         Err(Error::UnknownRepo(_))
     ));
     assert!(!ws.dir().join("ghost").exists());
@@ -77,7 +77,7 @@ fn add_unknown_repo_fails_and_creates_nothing() {
 fn discover_from_anywhere_inside_including_symlinked_repo() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    ws.add_repo("api", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Link, None).unwrap();
     let deep = ws.dir().join("notes/a/b");
     fs::create_dir_all(&deep).unwrap();
 
@@ -99,9 +99,9 @@ fn discover_from_anywhere_inside_including_symlinked_repo() {
 fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    ws.add_repo("api", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Link, None).unwrap();
 
-    assert_eq!(ws.edit("api").unwrap(), Added::Worktree);
+    assert_eq!(ws.edit("api", None).unwrap(), Added::Worktree);
     let path = ws.dir().join("api");
     assert!(!path.is_symlink());
     assert_eq!(git(&path, &["branch", "--show-current"]), "feat");
@@ -110,18 +110,18 @@ fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
         RepoKind::Worktree
     );
 
-    assert_eq!(ws.edit("api").unwrap(), Added::AlreadyPresent);
+    assert_eq!(ws.edit("api", None).unwrap(), Added::AlreadyPresent);
 }
 
 #[test]
 fn edit_refuses_a_stale_branch_locally_or_on_origin() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    ws.add_repo("api", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Link, None).unwrap();
     let clone = fx.mirror_dir().join("api");
 
     git(&clone, &["branch", "feat"]);
-    let err = ws.edit("api").unwrap_err();
+    let err = ws.edit("api", None).unwrap_err();
     assert!(
         matches!(
             &err,
@@ -134,14 +134,14 @@ fn edit_refuses_a_stale_branch_locally_or_on_origin() {
     );
     assert!(err
         .to_string()
-        .contains("delete it or use another workspace name"));
+        .contains("delete it or pick another name with --worktree-name"));
     assert!(ws.dir().join("api").is_symlink(), "symlink put back");
     assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
 
     git(&clone, &["push", "-q", "origin", "feat"]);
     git(&clone, &["branch", "-D", "feat"]);
     assert!(matches!(
-        ws.edit("api"),
+        ws.edit("api", None),
         Err(Error::BranchExists {
             where_: "on origin",
             ..
@@ -159,7 +159,7 @@ fn edit_ignores_a_branch_deleted_on_origin() {
     let bare = fx.root().join("remotes/api.git");
     git(&bare, &["branch", "-D", "feat"]); // GitHub's auto-delete
 
-    ws.add_repo("api", Mode::Edit).unwrap();
+    ws.add_repo("api", Mode::Edit, None).unwrap();
     assert_eq!(kind(&ws, "api"), RepoKind::Worktree);
 }
 
@@ -167,7 +167,10 @@ fn edit_ignores_a_branch_deleted_on_origin() {
 fn add_repo_edit_creates_worktree_directly() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    assert_eq!(ws.add_repo("api", Mode::Edit).unwrap(), Added::Worktree);
+    assert_eq!(
+        ws.add_repo("api", Mode::Edit, None).unwrap(),
+        Added::Worktree
+    );
     assert_eq!(
         git(&ws.dir().join("api"), &["branch", "--show-current"]),
         "feat"
@@ -179,8 +182,8 @@ fn add_repo_edit_creates_worktree_directly() {
 fn workspace_named_like_default_branch_cannot_edit() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "main");
-    ws.add_repo("api", Mode::Link).unwrap();
-    assert!(matches!(ws.edit("api"), Err(Error::Invalid { .. })));
+    ws.add_repo("api", Mode::Link, None).unwrap();
+    assert!(matches!(ws.edit("api", None), Err(Error::Invalid { .. })));
     assert!(ws.dir().join("api").is_symlink(), "symlink restored");
     assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
 }
@@ -194,7 +197,7 @@ fn apply_template_adds_each_repo_and_keeps_existing() {
     m.add_template_repo(&mut t, "web").unwrap();
 
     let mut ws = m.init_workspace("feat").unwrap().into_inner();
-    ws.add_repo("api", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Link, None).unwrap();
     let result = ws.apply_template(&t, Mode::Edit).unwrap();
     assert_eq!(
         result,
@@ -211,8 +214,8 @@ fn apply_template_adds_each_repo_and_keeps_existing() {
 fn git_runs_in_worktrees_and_optionally_links() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "feat");
-    ws.add_repo("api", Mode::Edit).unwrap();
-    ws.add_repo("web", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Edit, None).unwrap();
+    ws.add_repo("web", Mode::Link, None).unwrap();
     let args = |a: &[&str]| a.iter().map(|s| s.to_string()).collect::<Vec<_>>();
 
     let mut seen = Vec::new();
@@ -235,4 +238,37 @@ fn git_runs_in_worktrees_and_optionally_links() {
 
     let r = ws.git(&args(&["no-such-command"]), true, |_| {}).unwrap();
     assert_eq!(r.failed, ["api", "web"]);
+}
+
+#[test]
+fn symlink_repo_for_names_only_listed_symlinks_inside_the_workspace() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link, None).unwrap();
+    ws.add_repo("web", Mode::Edit, None).unwrap();
+    let d = ws.dir().to_path_buf();
+    let mirror_api = fx.mirror_dir().join("api/src/x.rs");
+
+    for (path, want) in [
+        (d.join("api/src/x.rs"), Some("api")),
+        (d.join("api"), Some("api")),
+        (d.join("web/../api/new.rs"), Some("api")),
+        (d.join("web/src/x.rs"), None), // worktree
+        (d.join("CLAUDE.md"), None),    // workspace folder itself
+        (d.join(".rfleet/workspace.toml"), None),
+        (d.join("scratch/notes.md"), None), // not listed
+        (d.join("api/../web/x.rs"), None),
+        (mirror_api, None), // mirror clone: not managed
+        (fx.root().join("elsewhere/x"), None),
+    ] {
+        assert_eq!(ws.symlink_repo_for(&path), want, "{}", path.display());
+    }
+}
+
+#[test]
+fn discover_resolves_dot_dot() {
+    let fx = Fixture::new();
+    let ws = workspace(&fx, "feat");
+    let found = Workspace::discover(ws.dir().join("x/../.rfleet")).unwrap();
+    assert_eq!(found.dir(), ws.dir());
 }

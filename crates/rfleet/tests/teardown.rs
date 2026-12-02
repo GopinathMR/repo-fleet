@@ -12,8 +12,8 @@ fn setup(fx: &Fixture) -> Workspace {
     m.add_repo(&fx.remote("api")).unwrap();
     m.add_repo(&fx.remote("web")).unwrap();
     let mut ws = m.init_workspace("feat").unwrap().into_inner();
-    ws.add_repo("api", Mode::Edit).unwrap();
-    ws.add_repo("web", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Edit, None).unwrap();
+    ws.add_repo("web", Mode::Link, None).unwrap();
     ws
 }
 
@@ -184,7 +184,7 @@ fn forced_reset_keeps_branch_and_edit_resumes_it() {
     assert!(local_has_branch(&fx, "api", "feat") && remote_has_branch(&fx, "api", "feat"));
 
     // The workspace that kept the branch resumes it, commits intact.
-    ws.edit("api").unwrap();
+    ws.edit("api", None).unwrap();
     assert!(wt(&ws).join("f.txt").exists());
     assert!(!ws.repos()[0].kept_branch);
 
@@ -209,7 +209,7 @@ fn merged_reset_deletes_branch_and_name_is_reusable() {
     );
     assert!(!local_has_branch(&fx, "api", "feat"));
 
-    ws.edit("api").unwrap();
+    ws.edit("api", None).unwrap();
     let main = git(&fx.mirror_dir().join("api"), &["rev-parse", "origin/main"]);
     assert_eq!(git(&wt(&ws), &["rev-parse", "HEAD"]), main);
 }
@@ -230,7 +230,7 @@ fn removing_a_kept_branch_symlink_leaves_branch_and_new_workspace_refuses_it() {
 
     let mut again = mirror.init_workspace("feat").unwrap().into_inner();
     assert!(matches!(
-        again.add_repo("api", Mode::Edit),
+        again.add_repo("api", Mode::Edit, None),
         Err(Error::BranchExists {
             where_: "locally",
             ..
@@ -242,7 +242,7 @@ fn removing_a_kept_branch_symlink_leaves_branch_and_new_workspace_refuses_it() {
 fn reset_all_reports_kept_branches() {
     let fx = Fixture::new();
     let mut ws = setup(&fx);
-    ws.edit("web").unwrap();
+    ws.edit("web", None).unwrap();
     commit_file(&ws.dir().join("web"), "f.txt", "1", "work");
 
     let states = ws.repo_states().unwrap();
@@ -258,7 +258,7 @@ fn reset_all_reports_kept_branches() {
 fn reset_all_skips_unclean_worktrees() {
     let fx = Fixture::new();
     let mut ws = setup(&fx);
-    ws.edit("web").unwrap();
+    ws.edit("web", None).unwrap();
     commit_file(&ws.dir().join("web"), "f.txt", "1", "work");
 
     let states = ws.repo_states().unwrap();
@@ -312,4 +312,98 @@ fn remove_workspace_keeps_dir_with_user_files() {
     );
     assert!(dir.join("notes.md").exists());
     assert!(!dir.join(".rfleet").exists() && !Path::new(&dir.join("api")).exists());
+}
+
+fn worktree_name(ws: &Workspace, repo: &str) -> Option<String> {
+    let ws = Workspace::discover(ws.dir()).unwrap(); // as saved in workspace.toml
+    let entry = ws.repos().iter().find(|r| r.name == repo).unwrap();
+    entry.worktree_name.clone()
+}
+
+#[test]
+fn worktree_name_defaults_to_workspace_and_is_saved() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    assert_eq!(worktree_name(&ws, "api").as_deref(), Some("feat"));
+    assert_eq!(worktree_name(&ws, "web"), None, "symlinks have none");
+
+    ws.edit("web", None).unwrap();
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("feat"));
+}
+
+#[test]
+fn edit_with_worktree_name_uses_that_branch_through_teardown() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+
+    ws.edit("web", Some("fix/web-login")).unwrap();
+    let web = ws.dir().join("web");
+    assert_eq!(git(&web, &["branch", "--show-current"]), "fix/web-login");
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("fix/web-login"));
+
+    // Status checks look at origin/{worktree_name}, not origin/{workspace}.
+    commit_file(&web, "f.txt", "1", "work");
+    git(&web, &["push", "-q", "origin", "fix/web-login"]);
+    let state = ws.repo_state("web").unwrap();
+    assert_eq!(state.status, Status::UnmergedChangeOnRemote);
+    assert_eq!(state.branch, "fix/web-login");
+
+    // A forced reset keeps the custom branch and its name; plain edit resumes it.
+    ws.reset_repo(&state, Force::Yes).unwrap();
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("fix/web-login"));
+    ws.edit("web", None).unwrap();
+    assert!(web.join("f.txt").exists());
+
+    // Once merged, teardown deletes the custom branch locally and on origin.
+    squash_merge_upstream(&fx, "web", "fix/web-login");
+    let state = ws.repo_state("web").unwrap();
+    ws.remove_repo(&state, Force::No).unwrap();
+    assert!(!local_has_branch(&fx, "web", "fix/web-login"));
+    assert!(!remote_has_branch(&fx, "web", "fix/web-login"));
+}
+
+#[test]
+fn edit_refuses_invalid_or_default_worktree_names() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    for bad in ["main", "-x", "a..b", "has space"] {
+        assert!(
+            matches!(ws.edit("web", Some(bad)), Err(Error::Invalid { .. })),
+            "{bad}"
+        );
+        assert!(ws.dir().join("web").is_symlink(), "symlink put back");
+    }
+}
+
+#[test]
+fn add_repo_edit_with_worktree_name() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    ws.remove_repo(&ws.repo_state("web").unwrap(), Force::No)
+        .unwrap();
+
+    ws.add_repo("web", Mode::Edit, Some("fix/web")).unwrap();
+    let web = ws.dir().join("web");
+    assert_eq!(git(&web, &["branch", "--show-current"]), "fix/web");
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("fix/web"));
+}
+
+#[test]
+fn edit_refuses_a_new_name_over_a_kept_branch() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    commit_file(&wt(&ws), "f.txt", "1", "work");
+    ws.reset_repo(&ws.repo_state("api").unwrap(), Force::Yes)
+        .unwrap();
+
+    let err = ws.edit("api", Some("other")).unwrap_err();
+    assert!(
+        matches!(err, Error::KeptBranch { ref branch, .. } if branch == "feat"),
+        "{err}"
+    );
+    assert!(wt(&ws).is_symlink(), "nothing changed");
+    assert!(ws.repos()[0].kept_branch);
+
+    ws.edit("api", Some("feat")).unwrap(); // naming the kept branch resumes it
+    assert!(wt(&ws).join("f.txt").exists());
 }

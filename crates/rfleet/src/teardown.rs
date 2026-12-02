@@ -3,9 +3,10 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::config::WorkspaceRepo;
 use crate::config::{RepoKind, DIR};
 use crate::status::{classify, RepoFacts, Status};
-use crate::workspace::{branch_exists, Workspace};
+use crate::workspace::{branch_exists, entry, Workspace};
 use crate::{git, Error, Result};
 
 /// A repo's status, resolved once. Pass it to [`Workspace::remove_repo`] or
@@ -19,7 +20,9 @@ pub struct RepoState {
     pub status: Status,
     /// What removing the repo would discard. Empty when `status` is removable.
     pub losses: Losses,
-    /// A symlink whose `{workspace}` branch a forced reset kept. Removing the repo leaves
+    /// The repo's worktree branch (see [`Workspace::worktree_name`]).
+    pub branch: String,
+    /// A symlink whose `branch` a forced reset kept. Removing the repo leaves
     /// that branch in place.
     pub kept_branch: bool,
 }
@@ -76,6 +79,7 @@ impl Workspace {
             path: self.repo_path(name),
             status: Status::Clean,
             losses: Losses::default(),
+            branch: self.worktree_name(name)?.to_string(),
             kept_branch: entry.kept_branch,
         };
         if kind == RepoKind::Symlink {
@@ -84,7 +88,7 @@ impl Workspace {
         let default = &self.mirror().repo(name)?.default_branch;
         let wt = &state.path;
         let base = format!("origin/{default}");
-        let remote = format!("refs/remotes/origin/{}", self.name());
+        let remote = format!("refs/remotes/origin/{}", state.branch);
 
         git::run(wt, &["fetch", "origin"])?;
         let porcelain = git::run(wt, &["status", "--porcelain"])?;
@@ -158,7 +162,15 @@ impl Workspace {
             self.delete_branch(&state.name)?;
         }
         self.link(&state.name)?;
-        self.set_kind(&state.name, RepoKind::Symlink, !merged)?;
+        // Merged: the branch is gone, so `edit` starts fresh. Kept: remember its name.
+        self.set_entry(WorkspaceRepo {
+            kept_branch: !merged,
+            ..entry(
+                &state.name,
+                RepoKind::Symlink,
+                (!merged).then(|| state.branch.clone()),
+            )
+        })?;
         Ok(if merged {
             Reset::BranchDeleted
         } else {
@@ -223,11 +235,12 @@ impl Workspace {
         })
     }
 
-    /// Delete branch `{workspace}` in the mirror clone and on origin, whichever exist.
+    /// Delete repo `name`'s worktree branch in the mirror clone and on origin, whichever exist.
     /// Already deleted on origin (e.g. GitHub's auto-delete after merge) is fine.
     fn delete_branch(&self, name: &str) -> Result<()> {
         let repo = self.mirror().repo(name)?.clone();
-        let branch = self.branch_for(&repo)?.to_string();
+        let branch = self.worktree_name(name)?.to_string();
+        self.check_branch(&repo, &branch)?;
         let src = self.mirror().repo_dir(name);
         if branch_exists(&src, &branch).0 {
             git::run(&src, &["branch", "-D", &branch])?;

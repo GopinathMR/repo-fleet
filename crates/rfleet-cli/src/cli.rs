@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{ArgAction, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand};
 
 /// Mirror git repos once, then build lightweight multi-repo workspaces from them.
 #[derive(Parser)]
@@ -19,8 +19,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Manage the mirror: the directory holding one clone of every repo
-    #[command(subcommand)]
-    Mirror(MirrorCmd),
+    Mirror(MirrorArgs),
     /// Manage templates: named sets of repos to add to a workspace together
     #[command(subcommand)]
     Template(TemplateCmd),
@@ -30,6 +29,18 @@ pub enum Command {
     /// Generate shell completion scripts
     #[command(subcommand)]
     Completion(CompletionCmd),
+    /// Hooks for coding agents, used by the rfleet Claude Code plugin
+    #[command(subcommand)]
+    Hook(HookCmd),
+}
+
+#[derive(Args)]
+pub struct MirrorArgs {
+    /// Run `mirror git` in this repo only, not every repo
+    #[arg(long, value_name = "REPO")]
+    pub repo: Option<String>,
+    #[command(subcommand)]
+    pub cmd: MirrorCmd,
 }
 
 #[derive(Subcommand)]
@@ -103,11 +114,17 @@ pub enum WorkspaceCmd {
         /// Create a worktree instead of a symlink
         #[arg(long)]
         edit: bool,
+        /// Branch for the worktree instead of the workspace name (needs --edit)
+        #[arg(long, value_name = "NAME", requires = "edit")]
+        worktree_name: Option<String>,
     },
     /// Replace a repo's symlink with a worktree on a branch named after the workspace
     Edit {
         /// Repo name in this workspace
         repo: String,
+        /// Branch for the worktree instead of the workspace name
+        #[arg(long, value_name = "NAME")]
+        worktree_name: Option<String>,
     },
     /// Add every repo in a template
     ApplyTemplate {
@@ -176,6 +193,12 @@ pub enum CompletionCmd {
     Zsh,
 }
 
+#[derive(Subcommand)]
+pub enum HookCmd {
+    /// Claude Code PreToolUse hook: deny file edits in symlinked repos (event JSON on stdin)
+    PreToolUse,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -223,6 +246,29 @@ mod tests {
         );
     }
 
+    /// The Claude Code plugin ships its own copy of the reference (plugins are installed by
+    /// copying the plugin dir, so it can't link to docs/).
+    #[test]
+    fn plugin_reference_matches_docs() {
+        let docs = include_str!("../../../docs/cli-reference.md");
+        let plugin =
+            include_str!("../../../plugins/rfleet/skills/rfleet/references/cli-reference.md");
+        assert!(
+            docs == plugin,
+            "plugin reference is stale; run: cp docs/cli-reference.md plugins/rfleet/skills/rfleet/references/cli-reference.md"
+        );
+    }
+
+    #[test]
+    fn plugin_version_matches_crate() {
+        let manifest = include_str!("../../../plugins/rfleet/.claude-plugin/plugin.json");
+        let want = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(
+            manifest.contains(&want),
+            "plugins/rfleet/.claude-plugin/plugin.json must have {want}"
+        );
+    }
+
     #[test]
     fn verbose_accepts_bare_and_explicit_forms() {
         for args in [
@@ -256,10 +302,19 @@ mod tests {
     #[test]
     fn mirror_git_keeps_hyphenated_args_and_needs_one() {
         let cli = Cli::try_parse_from(["rfleet", "mirror", "git", "log", "-3"]).unwrap();
-        let Command::Mirror(MirrorCmd::Git { args }) = cli.command else {
+        let Command::Mirror(MirrorArgs {
+            repo: None,
+            cmd: MirrorCmd::Git { args },
+        }) = cli.command
+        else {
             panic!("expected mirror git");
         };
         assert_eq!(args, ["log", "-3"]);
+        let cli = Cli::try_parse_from(["rfleet", "mirror", "--repo=api", "git", "pull"]).unwrap();
+        let Command::Mirror(MirrorArgs { repo, .. }) = cli.command else {
+            panic!("expected mirror");
+        };
+        assert_eq!(repo.as_deref(), Some("api"));
         assert!(Cli::try_parse_from(["rfleet", "mirror", "git"]).is_err());
     }
 

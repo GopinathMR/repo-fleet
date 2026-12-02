@@ -23,7 +23,7 @@ are started in one directory that has exactly the code they need:
 | Mode | What it is | Use it for |
 |------|------------|------------|
 | symlink | A link to the shared mirror clone. Cheap, and nothing is copied. | Repos the agent only reads, for context |
-| worktree | A `git worktree` on a branch named after the workspace | Repos the agent changes |
+| worktree | A `git worktree` on a branch named after the workspace (or `edit --worktree-name`) | Repos the agent changes |
 
 Start with every repo as a symlink, and run `edit` on a repo only when the change actually
 needs it. The workspace stays small, each workspace's edits are on their own branches, and
@@ -91,6 +91,7 @@ rfleet mirror set-ws-template ws-root            # new workspaces start as a wor
 # Keep the mirror current; every workspace's symlinks see these clones.
 rfleet mirror ls -l                              # api  acme/api  behind-origin ...
 rfleet mirror git pull origin main
+rfleet mirror --repo=api git log --oneline -3    # just one repo
 
 # 2. Optional: save a repo set you reuse as a template.
 rfleet template init backend
@@ -102,10 +103,11 @@ cd "$(rfleet workspace init checkout-v2)"
 rfleet workspace apply-template backend
 rfleet workspace add-repo web
 rfleet workspace edit api            # api becomes a worktree on branch checkout-v2
+rfleet workspace edit infra --worktree-name fix/infra-dns   # or pick the branch name
 
 # 4. Work, or start an agent here. Run git in every worktree repo at once:
 rfleet workspace git status -sb
-rfleet workspace git push -u origin checkout-v2
+rfleet workspace git push -u origin HEAD    # each repo pushes its own branch
 
 # 5. After the PR merges, tear down.
 rfleet workspace ls -l               # each repo's status
@@ -124,7 +126,7 @@ Without a template repo, step 3 creates a plain directory instead of a `ws-root`
 | `clean` | Symlink | yes | n/a |
 | `local-dirty` | Uncommitted or untracked changes | needs `--force` | needs `--force` |
 | `clean-worktree` | Everything is merged into the default branch, including squash merges | yes | yes |
-| `unmerged-change-on-remote` | Pushed to `origin/{workspace}`, not merged yet | needs `--force` | needs `--force` |
+| `unmerged-change-on-remote` | Pushed to its branch on origin, not merged yet | needs `--force` | needs `--force` |
 | `local-only-committed-changes` | Commits that exist only locally | needs `--force` | needs `--force` |
 
 A root repo follows the worktree rules, but only `workspace rm` removes it; `rm-repo`,
@@ -140,13 +142,16 @@ other files in the workspace directory, it keeps the directory.
 
 ```
 rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [-l]
-                  git <args>... | set-ws-template <repo>
+                  [--repo <repo>] git <args>... | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
-rfleet workspace  init <name> | add-repo <repo> [--edit] | edit <repo> | apply-template <name>
-                  status-repo <repo> | ls [-l] | git [--include-links] <args>...
+rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
+                  edit <repo> [--worktree-name n]
+                  apply-template <name> | status-repo <repo> | ls [-l]
+                  git [--include-links] <args>...
                   rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
                   reset [--force] | rm [--force]
 rfleet completion zsh
+rfleet hook pre-tool-use          # for the Claude Code plugin; event JSON on stdin
 ```
 
 Every command, option, output line and file format is described in
@@ -175,6 +180,22 @@ Prebuilt tarballs are on the [releases page](https://github.com/GopinathMR/repo-
 Every release updates the tap automatically; see [docs/homebrew-tap.md](docs/homebrew-tap.md).
 
 Needs `git` on `PATH`. The `gh` CLI is not required.
+
+### Claude Code plugin
+
+The `rfleet` plugin teaches Claude Code to work inside a workspace:
+
+```
+/plugin marketplace add GopinathMR/repo-fleet
+/plugin install rfleet@repo-fleet
+```
+
+It applies only to repos listed in a parent `.rfleet/workspace.toml`. Before editing a symlinked
+repo, Claude runs `rfleet workspace edit {repo} --worktree-name {name}` with a branch name that
+fits the change. A hook blocks Edit/Write on symlinked repos, so the shared mirror clone is never
+changed by accident. After a PR from a clean worktree merges, Claude pulls the mirror clone and
+runs `reset-repo` to turn the repo back into a symlink. The plugin needs rfleet 0.2.0 or later,
+and `gh` for the PR steps. Its files are in [`plugins/rfleet`](plugins/rfleet).
 
 ## Crates
 

@@ -12,11 +12,13 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - Only `git.rs` spawns processes. Status rules are a pure fn (`status::classify`), unit-tested in a table;
   same for mirror clones (`mirror_status::classify_mirror`). `git::each` backs both `mirror git` and
   `workspace git`.
+- `rfleet mirror --repo=X git …`: `--repo` lives on `MirrorArgs` (mirror level, per user), filters `Mirror::git(only, …)`; any other mirror subcommand with `--repo` → clap usage error (exit 2) in `mirror::run`.
 - Root worktree (template repo) = first `[[repo]]` entry with `type = "root"`; `repo_path` maps it to the
   workspace dir. Loops pick it up for free; guards (`add_repo`, `edit`, `remove_repo`, `reset_repo`)
   return `Error::RootRepo`. `remove` partitions root out and removes it last.
 - Branch rule: worktree creation refuses an existing `{ws}` branch (local or origin) unless the entry has
   `kept_branch` (set only by a forced reset). `delete_branch` is the one place branches get deleted.
+- Worktree branch = `[[repo]] worktree_name` (written on every worktree/root entry; absent in old files → workspace name). Always resolve via `Workspace::worktree_name(repo)` / `RepoState.branch`, never `ws.name()`. Merged reset drops it; forced reset keeps it with `kept_branch`, and `edit` refuses a different name over a kept branch (`Error::KeptBranch`) so kept work is never orphaned. `check_branch` (default-branch + `git check-ref-format --branch`) guards create and delete.
 
 ## Traps
 - clap optional-value flag: `--verbose` needs `require_equals = true`, or `rfleet --verbose template ls`
@@ -37,3 +39,13 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `cli::tests::cli_reference_doc_matches_help` fails if `docs/cli-reference.md` lacks a ``### `rfleet …` ``
   heading per leaf command or any clap help string verbatim. Document new commands in the same slice.
 - Gate: `cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all`.
+
+## Claude Code plugin (fleet/cli 03)
+- Marketplace `.claude-plugin/marketplace.json` (name `repo-fleet`) → plugin `plugins/rfleet/`
+  (skill `skills/rfleet/SKILL.md`, `references/cli-reference.md`, `hooks/hooks.json`).
+- `references/cli-reference.md` is a copy of `docs/cli-reference.md`; after editing docs run
+  `cp docs/cli-reference.md plugins/rfleet/skills/rfleet/references/cli-reference.md`
+  (test `plugin_reference_matches_docs`). `plugin.json` version must equal the crate version.
+- `rfleet hook pre-tool-use` (`crates/rfleet-cli/src/hook.rs`) uses `Workspace::discover(file)`
+  + `symlink_repo_for`; mirror clone paths aren't managed → allowed. `discover` resolves `..`.
+

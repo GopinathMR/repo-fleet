@@ -98,7 +98,7 @@ impl Mirror {
     /// Find the mirror from `start` or any parent. From inside a workspace, follows its
     /// `manifest_dir` back to the mirror.
     pub fn discover(start: impl AsRef<Path>) -> Result<Mirror> {
-        let start = std::path::absolute(start)?;
+        let start = normalize(&std::path::absolute(start)?);
         match discover::walk(&start) {
             Some(Found::Mirror(dir)) => Mirror::open(dir),
             Some(Found::Workspace(dir)) => {
@@ -157,12 +157,22 @@ impl Mirror {
             .collect()
     }
 
-    /// Run `git {args}` in every clone, in manifest order. See [`crate::Workspace::git`].
-    pub fn git<F: FnMut(&str)>(&self, args: &[String], before: F) -> Result<GitReport> {
+    /// Run `git {args}` in every clone, in manifest order, or only in clone `only`.
+    /// See [`crate::Workspace::git`].
+    pub fn git<F: FnMut(&str)>(
+        &self,
+        only: Option<&str>,
+        args: &[String],
+        before: F,
+    ) -> Result<GitReport> {
+        if let Some(name) = only {
+            self.repo(name)?;
+        }
         let dirs = self
             .manifest
             .repo
             .iter()
+            .filter(|r| only.is_none_or(|n| n == r.name))
             .map(|r| (r.name.clone(), self.repo_dir(&r.name)));
         let (ok, failed) = git::each(dirs, args, before)?;
         Ok(GitReport {
@@ -317,7 +327,7 @@ fn default_branch(repo: &Path) -> Result<String> {
 }
 
 /// Resolve `.` and `..` without touching the filesystem (the dir may not exist yet).
-fn normalize(path: &Path) -> PathBuf {
+pub(crate) fn normalize(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
     for c in path.components() {

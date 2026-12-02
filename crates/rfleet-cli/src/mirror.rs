@@ -2,10 +2,20 @@ use std::process::ExitCode;
 
 use rfleet::{AddRepo, Mirror, MirrorStatus};
 
-use crate::cli::MirrorCmd;
+use clap::CommandFactory;
+
+use crate::cli::{Cli, MirrorArgs, MirrorCmd};
 use crate::{cwd, print_table};
 
-pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
+pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
+    if repo.is_some() && !matches!(cmd, MirrorCmd::Git { .. }) {
+        Cli::command()
+            .error(
+                clap::error::ErrorKind::ArgumentConflict,
+                "--repo only applies to `rfleet mirror git`",
+            )
+            .exit(); // usage error, exit 2
+    }
     match cmd {
         MirrorCmd::Init {
             destination_dir,
@@ -70,7 +80,7 @@ pub fn run(cmd: MirrorCmd) -> anyhow::Result<ExitCode> {
         }
         MirrorCmd::Git { args } => {
             let mirror = Mirror::discover(cwd()?)?;
-            let report = mirror.git(&args, |repo| eprintln!("== {repo} =="))?;
+            let report = mirror.git(repo.as_deref(), &args, |repo| eprintln!("== {repo} =="))?;
             if !report.failed.is_empty() {
                 eprintln!("git failed in: {}", report.failed.join(", "));
                 return Ok(ExitCode::FAILURE);
