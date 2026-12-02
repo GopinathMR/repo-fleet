@@ -40,8 +40,8 @@ Run `rfleet --version`.
 
 - Command not found → tell the user to install it (`brew install GopinathMR/tap/rfleet`) and
   run no rfleet commands.
-- Older than 0.1.5 → tell the user to run `brew upgrade rfleet`; `--worktree-name` and
-  `mirror --repo` need 0.1.5.
+- Older than 0.2.0 → tell the user to run `brew upgrade rfleet`; `--worktree-name` and
+  `mirror --repo` need 0.2.0.
 
 ## 3. Before editing a managed repo
 
