@@ -1,5 +1,5 @@
-//! `rfleet hook pre-tool-use`: the Claude Code plugin's guard against editing the shared mirror
-//! through a symlinked repo.
+//! `rfleet hook …`: the Claude Code plugin's hooks. `pre-tool-use` guards against editing the
+//! shared mirror through a symlinked repo; `session-start` tells the agent it is in a workspace.
 
 use std::io::Read;
 use std::path::Path;
@@ -8,20 +8,20 @@ use std::process::ExitCode;
 use rfleet::Workspace;
 use serde_json::{json, Value};
 
-/// Prints a deny decision, or nothing to allow. Always exits 0: a guardrail that errors must
-/// not get in the agent's way.
-pub fn pre_tool_use() -> ExitCode {
+/// Feed the event on stdin to `hook` and print its JSON, if any. Always exits 0: a hook that
+/// errors must not get in the agent's way.
+pub fn run(hook: fn(&str) -> Option<Value>) -> ExitCode {
     let mut input = String::new();
     if std::io::stdin().read_to_string(&mut input).is_ok() {
-        if let Some(decision) = decide(&input) {
-            println!("{decision}");
+        if let Some(out) = hook(&input) {
+            println!("{out}");
         }
     }
     ExitCode::SUCCESS
 }
 
 /// The deny JSON for an Edit/Write/NotebookEdit event aimed at a symlinked repo, else `None`.
-fn decide(input: &str) -> Option<Value> {
+pub fn pre_tool_use(input: &str) -> Option<Value> {
     let event: Value = serde_json::from_str(input).ok()?;
     let tool = &event["tool_input"];
     let file = tool["file_path"]
@@ -46,9 +46,50 @@ fn decide(input: &str) -> Option<Value> {
     }))
 }
 
+/// Context for a session that starts inside an rfleet workspace, so the rfleet skill is used
+/// before the first edit instead of after the PreToolUse hook blocks one. Outside → `None`.
+pub fn session_start(input: &str) -> Option<Value> {
+    let event: Value = serde_json::from_str(input).ok()?;
+    let ws = Workspace::discover(event["cwd"].as_str()?).ok()?;
+    let repos: Vec<String> = ws
+        .repos()
+        .iter()
+        .map(|r| format!("{} ({})", r.name, r.kind.as_str()))
+        .collect();
+    let context = format!(
+        "This session is in rfleet workspace `{name}` at {dir}. Repos managed here: {repos}. \
+         Before creating or changing any file in one of these repos, load the `rfleet` skill and \
+         follow it: a symlink repo is the read-only shared mirror clone and must first become a \
+         worktree with `rfleet workspace edit <repo> --worktree-name <name>`. After opening or \
+         merging a PR for one of them, follow the skill's merge cleanup. Folders and repos not in \
+         this list are not managed by rfleet; edit them as usual.",
+        name = ws.name(),
+        dir = ws.dir().display(),
+        repos = if repos.is_empty() {
+            "none yet".into()
+        } else {
+            repos.join(", ")
+        },
+    );
+    Some(json!({
+        "hookSpecificOutput": {
+            "hookEventName": "SessionStart",
+            "additionalContext": context,
+        }
+    }))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::decide;
+    use super::pre_tool_use as decide;
+    use super::session_start;
+
+    #[test]
+    fn session_start_is_silent_outside_a_workspace() {
+        for input in ["", "{}", r#"{"cwd":"/no/such/dir"}"#] {
+            assert!(session_start(input).is_none(), "{input}");
+        }
+    }
 
     #[test]
     fn malformed_or_pathless_events_are_allowed() {

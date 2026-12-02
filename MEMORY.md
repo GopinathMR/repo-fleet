@@ -46,6 +46,7 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `references/cli-reference.md` is a copy of `docs/cli-reference.md`; after editing docs run
   `cp docs/cli-reference.md plugins/rfleet/skills/rfleet/references/cli-reference.md`
   (test `plugin_reference_matches_docs`). `plugin.json` version must equal the crate version.
+- `rfleet hook session-start` injects `additionalContext` (workspace + repo types) so Claude loads the skill before the first edit; without it, Claude only found the skill after the PreToolUse deny (seen in a live test).
 - `rfleet hook pre-tool-use` (`crates/rfleet-cli/src/hook.rs`) uses `Workspace::discover(file)`
   + `symlink_repo_for`; mirror clone paths aren't managed → allowed. `discover` resolves `..`.
 

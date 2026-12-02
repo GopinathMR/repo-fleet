@@ -1,5 +1,5 @@
 {
-  "description": "Block Edit/Write/NotebookEdit on repos that are symlinks to the shared rfleet mirror.",
+  "description": "Tell Claude when a session starts in an rfleet workspace, and block Edit/Write/NotebookEdit on repos that are symlinks to the shared mirror.",
   "hooks": {
     "PreToolUse": [
       {
@@ -8,6 +8,16 @@
           {
             "type": "command",
             "command": "rfleet hook pre-tool-use 2>/dev/null || true"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "rfleet hook session-start 2>/dev/null || true"
           }
         ]
       }

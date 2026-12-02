@@ -186,14 +186,19 @@ fn template_repo_flow() {
 
 /// Run `rfleet hook pre-tool-use` with an Edit event for `file`; returns (exit code, stdout).
 fn hook(file: &Path) -> (Option<i32>, String) {
-    use std::io::Write;
-    use std::process::Stdio;
     let event = format!(
         r#"{{"hook_event_name":"PreToolUse","cwd":"/","tool_name":"Edit","tool_input":{{"file_path":{:?}}}}}"#,
         file.to_str().unwrap()
     );
+    run_hook("pre-tool-use", &event)
+}
+
+/// Run `rfleet hook {name}` with `event` on stdin; returns (exit code, stdout).
+fn run_hook(name: &str, event: &str) -> (Option<i32>, String) {
+    use std::io::Write;
+    use std::process::Stdio;
     let mut child = Command::new(env!("CARGO_BIN_EXE_rfleet"))
-        .args(["hook", "pre-tool-use"])
+        .args(["hook", name])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -247,6 +252,27 @@ fn hook_denies_edits_in_symlinked_repos_only() {
     ] {
         assert_eq!(hook(&file), (Some(0), String::new()), "{}", file.display());
     }
+
+    // SessionStart inside the workspace names the repos and the skill; outside, silence.
+    let start = |cwd: &Path| {
+        let event = format!(
+            r#"{{"hook_event_name":"SessionStart","cwd":{:?}}}"#,
+            cwd.to_str().unwrap()
+        );
+        run_hook("session-start", &event)
+    };
+    let (code, out) = start(&ws.join("web"));
+    assert_eq!(code, Some(0));
+    let v: serde_json::Value = serde_json::from_str(&out).unwrap();
+    assert_eq!(v["hookSpecificOutput"]["hookEventName"], "SessionStart");
+    let ctx = v["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        ctx.contains("api (symlink), web (worktree)") && ctx.contains("`rfleet` skill"),
+        "{ctx}"
+    );
+    assert_eq!(start(root), (Some(0), String::new()));
 
     // After `edit`, the same file is allowed.
     assert!(rfleet(&ws, &["workspace", "edit", "api"]).status.success());

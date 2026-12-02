@@ -151,7 +151,7 @@ rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
                   rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
                   reset [--force] | rm [--force]
 rfleet completion zsh
-rfleet hook pre-tool-use          # for the Claude Code plugin; event JSON on stdin
+rfleet hook pre-tool-use | session-start   # for the Claude Code plugin; event JSON on stdin
 ```
 
 Every command, option, output line and file format is described in
@@ -192,7 +192,8 @@ The `rfleet` plugin teaches Claude Code to work inside a workspace:
 
 It applies only to repos listed in a parent `.rfleet/workspace.toml`. Before editing a symlinked
 repo, Claude runs `rfleet workspace edit {repo} --worktree-name {name}` with a branch name that
-fits the change. A hook blocks Edit/Write on symlinked repos, so the shared mirror clone is never
+fits the change. When a session starts inside a workspace, a hook tells Claude which repos
+rfleet manages so it loads the skill before the first edit. Another hook blocks Edit/Write on symlinked repos, so the shared mirror clone is never
 changed by accident. After a PR from a clean worktree merges, Claude pulls the mirror clone and
 runs `reset-repo` to turn the repo back into a symlink. The plugin needs rfleet 0.2.0 or later,
 and `gh` for the PR steps. Its files are in [`plugins/rfleet`](plugins/rfleet).
