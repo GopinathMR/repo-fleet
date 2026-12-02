@@ -21,7 +21,8 @@ Pushing a `v*` tag runs `.github/workflows/release.yml`:
 
 To cut a release:
 
-1. Bump `version` in the root `Cargo.toml` (and run `cargo build` so `Cargo.lock` follows).
+1. Bump `version` in the root `Cargo.toml` (and run `cargo build` so `Cargo.lock` follows), and
+   the same version in `plugins/rfleet/.claude-plugin/plugin.json` (a test checks they match).
 2. Merge to `main`, then `git tag -a vX.Y.Z -m "rfleet X.Y.Z" && git push origin vX.Y.Z`.
 3. Check that the `tap` job is green and that `brew upgrade rfleet && rfleet --version` reports the
    new version.

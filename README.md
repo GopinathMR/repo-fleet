@@ -180,6 +180,22 @@ Every release updates the tap automatically; see [docs/homebrew-tap.md](docs/hom
 
 Needs `git` on `PATH`. The `gh` CLI is not required.
 
+### Claude Code plugin
+
+The `rfleet` plugin teaches Claude Code to work inside a workspace:
+
+```
+/plugin marketplace add GopinathMR/repo-fleet
+/plugin install rfleet@repo-fleet
+```
+
+It applies only to repos listed in a parent `.rfleet/workspace.toml`. Before editing a symlinked
+repo, Claude runs `rfleet workspace edit {repo} --worktree-name {name}` with a branch name that
+fits the change. A hook blocks Edit/Write on symlinked repos, so the shared mirror clone is never
+changed by accident. After a PR from a clean worktree merges, Claude pulls the mirror clone and
+runs `reset-repo` to turn the repo back into a symlink. The plugin needs rfleet 0.1.5 or later,
+and `gh` for the PR steps. Its files are in [`plugins/rfleet`](plugins/rfleet).
+
 ## Crates
 
 | Crate | What it is |

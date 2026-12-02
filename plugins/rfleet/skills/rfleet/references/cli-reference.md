@@ -1,0 +1,619 @@
+# rfleet CLI reference
+
+Every command, argument and option `rfleet` accepts. The one-line summaries and the
+descriptions in the argument tables are the same help strings that `rfleet --help` and
+`rfleet completion zsh` show. A unit test in `crates/rfleet-cli/src/cli.rs` fails if this file
+falls out of sync with them.
+
+```
+rfleet [--verbose[=true|false]] <command> <subcommand> [args]
+```
+
+- [Concepts](#concepts)
+- [Global options](#global-options)
+- [Output and exit codes](#output-and-exit-codes)
+- [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls), [git](#rfleet-mirror-git),
+  [set-ws-template](#rfleet-mirror-set-ws-template)
+- [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
+  [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
+- [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
+  [edit](#rfleet-workspace-edit), [apply-template](#rfleet-workspace-apply-template),
+  [status-repo](#rfleet-workspace-status-repo), [ls](#rfleet-workspace-ls),
+  [rm-repo](#rfleet-workspace-rm-repo), [reset-repo](#rfleet-workspace-reset-repo),
+  [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git)
+- [completion](#completion): [zsh](#rfleet-completion-zsh)
+- [Files](#files)
+
+## Concepts
+
+| Term | Meaning |
+|------|---------|
+| mirror | A directory holding one clone of every repo, each on its default branch, plus `.rfleet/manifest.toml`. |
+| workspace base dir | The directory holding all workspaces: `workspace_base_dir` in the manifest, relative to the mirror or absolute. Default `../dev-sandbox/workspaces`, a sibling of the mirror, so the mirror holds only clones and `.rfleet/`. |
+| workspace | `{workspace base dir}/{name}`, with `.rfleet/workspace.toml`. One per feature or task. |
+| symlink repo | A workspace entry that links to the mirror clone. Read-only context, nothing copied. |
+| worktree repo | A workspace entry that is a `git worktree` of the mirror clone, on a branch named after the workspace. |
+| worktree name | The branch of a worktree repo, written `{branch}` below: `worktree_name` on its `[[repo]]` entry in `workspace.toml`. Defaults to the workspace name; `--worktree-name` on `workspace edit` or `workspace add-repo --edit` picks another. |
+| template | A named list of mirror repos, at `.rfleet/templates/{name}.toml`, to add to a workspace in one step. |
+| workspace template repo | The one mirror repo (set with `mirror set-ws-template`) that new workspaces are created from. Use it for shared files at the workspace root, such as `CLAUDE.md`, `MEMORY.md` or agent hooks. |
+| root repo | In a workspace made from the template repo, the workspace directory itself: a worktree of that repo on branch `{workspace}`, listed with type `root`. |
+
+**Where commands run.** Every `mirror` command except `init`, every `template` command, and `workspace init`
+look for the mirror in the current directory or any parent. From inside a workspace they
+follow the workspace back to its mirror. All other `workspace` commands look for the workspace
+in the current directory or any parent, so they work from inside any of its repos, symlinked
+ones included. `rfleet` reads the shell's `$PWD` for this, because macOS resolves symlinks in
+the physical working directory.
+
+**Names.** Repo, template and workspace names must be plain names: not empty, not `.` or `..`,
+and without `/` or `\`.
+
+## Global options
+
+| Option | Description |
+|--------|-------------|
+| `--verbose[=<VERBOSE>]` | Print each git command to stderr before running it |
+
+Accepted anywhere on the command line. Write it bare (`--verbose`) or with `=`
+(`--verbose=true`, `--verbose=false`). A space-separated value isn't accepted, so
+`rfleet --verbose template ls` works as expected. Each git command is echoed as `+ git -C {dir} …`.
+
+`-h, --help` prints help for any command, and `-V, --version` prints the version.
+
+## Output and exit codes
+
+Data goes to **stdout**: paths, names, statuses, tables. Progress and errors go to **stderr**,
+and errors are prefixed `rfleet:`. Scripts and agents can read stdout without filtering.
+
+| Code | Meaning |
+|------|---------|
+| `0` | Success |
+| `1` | Error or refusal: not in a mirror or workspace, unknown name, a guard refused without `--force`, a git command failed, `rm-repo --dry-run` on a repo that isn't removable, `reset` skipped a repo, or `workspace git` failed in a repo |
+| `2` | Usage error: unknown command or option, missing argument |
+
+## mirror
+
+Manage the mirror: the directory holding one clone of every repo
+
+| Option | Description |
+|--------|-------------|
+| `--repo <REPO>` | Run `mirror git` in this repo only, not every repo |
+
+`--repo` goes before the subcommand (`rfleet mirror --repo=api git pull`) and only applies to
+[`mirror git`](#rfleet-mirror-git). With any other subcommand it is a usage error (exit `2`).
+
+### `rfleet mirror init`
+
+Create .rfleet/manifest.toml (no-op if it exists)
+
+```
+rfleet mirror init [DESTINATION_DIR] [--scan-dir <SCAN_DIR>]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `[DESTINATION_DIR]` | Mirror directory [default: current directory] |
+| `--scan-dir <SCAN_DIR>` | Add every git repo or worktree found directly under this directory |
+
+- Creates the directory if needed. A new manifest gets `workspace_base_dir = "../dev-sandbox/workspaces"`.
+  An existing manifest is never overwritten.
+- `--scan-dir` looks one level deep. Each child with a `.git` directory or file is read with
+  `git remote get-url origin` and added as with `mirror add-repo`. Several worktrees of one
+  repo are added once. A repo without an `origin` remote is skipped and reported.
+- stderr: `created {path}` or `already exists: {path}`, then `added {repo}` and
+  `skipped {dir} (no origin remote)` lines for a scan.
+
+### `rfleet mirror add-repo`
+
+Clone a repo into the mirror, or refresh it if already cloned
+
+```
+rfleet mirror add-repo <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | owner/name on GitHub, or a git URL |
+
+- `owner/name` becomes `git@github.com:owner/name.git` (SSH). Anything with a `:`, or starting
+  with `/` or `.`, is used as a git URL or path as given, so `git@github.com:org/name.git`
+  clones over SSH and an `https://` URL clones over HTTPS. The repo name is the URL's last
+  segment without `.git`.
+- If the repo is already in the mirror, its existing `origin` URL is kept.
+- If `{mirror}/{name}` doesn't exist, the repo is cloned there. A failed clone leaves nothing
+  behind.
+- If it exists, the default branch is checked out and pulled from `origin`.
+- The default branch is read from `origin/HEAD`, which is set from the remote if missing. The
+  manifest entry (name, default branch, remote URL) is added or updated.
+- stderr: `cloned {repo}` or `refreshed {repo}`.
+
+### `rfleet mirror ls`
+
+List repos in the mirror
+
+```
+rfleet mirror ls [-l]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `-l` | Also show each repo's origin and its status against it |
+
+- Without `-l`, stdout has one repo name per line, in manifest order. No git command runs.
+- With `-l`, each repo is fetched (`git fetch --prune origin`), and each line is
+  `{repo}  {origin}  {status}` in aligned columns. `{origin}` is `owner/name` for a GitHub
+  URL and the full URL otherwise.
+- The status compares the clone's `HEAD` with `origin/{default branch}`. The first rule that
+  matches wins:
+
+  | Status | When |
+  |--------|------|
+  | `local-dirty` | The clone has uncommitted changes or untracked files |
+  | `ahead-of-origin` | `HEAD` has commits the origin doesn't have, even if it is also behind |
+  | `behind-origin` | The origin has commits `HEAD` doesn't have |
+  | `up-to-date` | None of the above |
+  | `fetch-failed` | The fetch (or a later git call) failed; git's error goes to stderr as `{repo}: …` |
+
+- With any `fetch-failed` repo, the other repos are still listed and the exit code is `1`.
+
+### `rfleet mirror set-ws-template`
+
+Use a repo as the root worktree of new workspaces
+
+```
+rfleet mirror set-ws-template <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in the mirror |
+
+- Sets `workspace_template_repo = true` on the repo's `[[repo]]` entry in `manifest.toml` and
+  clears it on every other repo, so at most one repo is the template repo.
+- The repo must be in the manifest and cloned. Otherwise the command exits `1` and the manifest
+  is unchanged.
+- Only workspaces created afterwards use it. To stop using it, delete the line from
+  `manifest.toml`.
+- stderr: `{repo}: new workspaces will be worktrees of this repo`.
+
+### `rfleet mirror git`
+
+Run a git command in each mirror repo
+
+```
+rfleet mirror [--repo <REPO>] git <ARGS>...
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<ARGS>...` | The git command and its arguments |
+| `--repo <REPO>` (on `mirror`) | Run `mirror git` in this repo only, not every repo |
+
+- Runs `git {ARGS}` in each mirror clone, in manifest order. A `== {repo} ==` header goes to
+  stderr first, and git's own output, prompts and stdin pass straight through.
+- With `--repo`, runs only in that clone: `rfleet mirror --repo=api git pull origin main`. A
+  repo not in the manifest is refused with `repo {repo} is not in the mirror manifest` (exit
+  `1`) and git doesn't run.
+- Every argument goes to git, hyphens included: `rfleet mirror git log --oneline -3`.
+- `rfleet mirror git pull origin main` brings every clone up to date. Workspace symlinks point
+  at these clones, so every workspace sees the change.
+- Keeps going after a failure, then prints `git failed in: {repos}` and exits `1`. With no
+  arguments it is a usage error (exit `2`).
+
+## template
+
+Manage templates: named sets of repos to add to a workspace together
+
+### `rfleet template init`
+
+Create a template (no-op if it exists)
+
+```
+rfleet template init <NAME>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<NAME>` | Template name |
+
+Writes `.rfleet/templates/{name}.toml` in the mirror. stderr: `created template {name}` or
+`already exists: template {name}`.
+
+### `rfleet template add-repo`
+
+Add a mirror repo to a template
+
+```
+rfleet template add-repo <TEMPLATE> <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<TEMPLATE>` | Template name |
+| `<REPO>` | Repo name in the mirror |
+
+The repo must already be in the manifest. Adding a repo twice is a no-op. Fails if the template
+doesn't exist. stderr: `{template}: added {repo}`.
+
+### `rfleet template ls`
+
+List templates
+
+```
+rfleet template ls
+```
+
+stdout: one template name per line, sorted.
+
+### `rfleet template describe`
+
+List the repos in a template
+
+```
+rfleet template describe <NAME>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<NAME>` | Template name |
+
+stdout: one repo name per line, in the order they were added.
+
+## workspace
+
+Manage workspaces: per-task directories of symlinked or worktree repos
+
+### `rfleet workspace init`
+
+Create a workspace under the mirror's workspace base dir
+
+```
+rfleet workspace init <NAME>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<NAME>` | Workspace name; also the branch name for its worktrees |
+
+- Creates `{workspace base dir}/{name}/.rfleet/workspace.toml`. Running it again on an existing
+  workspace changes nothing.
+- With a workspace template repo set, the directory is first created as a worktree of that
+  repo, on branch `{name}` from `origin/{default branch}`. It is recorded as the first
+  `[[repo]]` entry with `type = "root"`. rfleet adds `/.rfleet/` and, as members are added,
+  `/{repo}` to the template repo's `info/exclude`, so the root's `git status` never shows them.
+  Creation is refused, and nothing is changed, when:
+  - the directory exists and is not empty (`… is not empty`)
+  - branch `{name}` already exists in the template repo, locally or on origin (see
+    [`workspace edit`](#rfleet-workspace-edit))
+  - `{name}` is the template repo's default branch
+- stdout: the workspace's absolute path, so `cd "$(rfleet workspace init feat)"` works. stderr:
+  `created workspace {name}` or `already exists: workspace {name}`.
+
+### `rfleet workspace add-repo`
+
+Add a mirror repo to this workspace as a read-only symlink
+
+```
+rfleet workspace add-repo [OPTIONS] <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in the mirror |
+| `--edit` | Create a worktree instead of a symlink |
+| `--worktree-name <NAME>` | Branch for the worktree instead of the workspace name (needs --edit) |
+
+- Without `--edit`, `{workspace}/{repo}` becomes a symlink to the mirror clone. With `--edit`,
+  it becomes a worktree on `{branch}` (`--worktree-name`, else the workspace name), created and
+  checked exactly as [`workspace edit`](#rfleet-workspace-edit) does, and `worktree_name` is
+  saved on its entry.
+- `--worktree-name` without `--edit` is a usage error (exit `2`).
+- A repo already in the workspace is left unchanged, whatever its type. If it is a symlink and
+  `--edit` was given, stderr adds
+  ``{repo}: is a symlink; use `rfleet workspace edit {repo}` to make it a worktree``.
+- stderr: `{repo}: linked (read-only)`, `{repo}: worktree on branch {branch}`, or
+  `{repo}: already in workspace, unchanged`.
+
+### `rfleet workspace edit`
+
+Replace a repo's symlink with a worktree on a branch named after the workspace
+
+```
+rfleet workspace edit [OPTIONS] <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in this workspace |
+| `--worktree-name <NAME>` | Branch for the worktree instead of the workspace name |
+
+- The branch `{branch}` is `--worktree-name` if given. Otherwise it is the repo's stored
+  `worktree_name` (set when a forced `reset-repo` kept a branch), else the workspace name.
+- The chosen name is saved as `worktree_name = "{branch}"` on the repo's `[[repo]]` entry in
+  `workspace.toml`. Status checks and teardown use that branch.
+- Fetches `origin` with `--prune`, so a branch GitHub deleted after a merge no longer counts.
+- If `{branch}` exists on neither side, it is created from `origin/{default branch}` with
+  `--no-track`, so a later `git push -u origin {branch}` goes to its own branch and not to the
+  default.
+- If the branch already exists, locally or on origin, the command is refused:
+  `branch feat already exists locally in api; delete it or pick another name with --worktree-name`.
+  The one exception is a branch this workspace's own forced `reset-repo` kept (marked
+  `kept_branch = true` in `workspace.toml`). That branch is reused with its commits, locally if
+  it is there and from `origin/{branch}` otherwise.
+- With a kept branch, `--worktree-name` naming a different branch is refused, so the kept work
+  is never silently dropped: ``{repo} has kept branch {branch} with unmerged work; run edit
+  without --worktree-name to resume it, or delete the branch first``.
+- If the worktree can't be created, the symlink is put back.
+- Refused when `{branch}` equals the repo's default branch (e.g. a workspace named `main`), or
+  is not a valid git branch name. Teardown deletes the branch, so this keeps it away from
+  `main`.
+- A repo that is already a worktree is left unchanged, even with a different
+  `--worktree-name`. stderr: `{repo}: worktree on branch {branch}` or
+  `{repo}: already in workspace, unchanged`.
+
+### `rfleet workspace apply-template`
+
+Add every repo in a template
+
+```
+rfleet workspace apply-template <TEMPLATE> [--edit]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<TEMPLATE>` | Template name |
+| `--edit` | Create worktrees instead of symlinks |
+
+Runs [`workspace add-repo`](#rfleet-workspace-add-repo) for each repo in the template, in order.
+Repos already present are left as they are. stderr: one line per repo, as for `add-repo`.
+
+### `rfleet workspace status-repo`
+
+Print a repo's status
+
+```
+rfleet workspace status-repo <REPO>
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in this workspace |
+
+stdout: one of the statuses below. For a worktree, `origin` is fetched first. The first rule
+that matches wins:
+
+| Status | When |
+|--------|------|
+| `clean` | The repo is a symlink |
+| `local-dirty` | The worktree has uncommitted changes or untracked files |
+| `clean-worktree` | `HEAD` is merged into `origin/{default branch}`, either as an ancestor or as a squash merge |
+| `unmerged-change-on-remote` | `HEAD` is pushed to `origin/{branch}` but not merged |
+| `local-only-committed-changes` | `HEAD` has commits that exist only locally |
+
+**Squash merges.** A branch squash-merged on GitHub isn't an ancestor of `main`. `rfleet` builds
+a temporary commit holding the branch's whole change since the merge base, then asks
+`git cherry` whether an identical patch is already on `origin/{default branch}`. If it is, the
+repo is `clean-worktree`. A commit added after the merge makes the patches differ, so the repo
+is no longer `clean-worktree`.
+
+The guards use this status:
+
+| Status | `rm-repo`, `rm` without `--force` | `reset-repo`, `reset` without `--force` |
+|--------|-----------------------------------|-----------------------------------------|
+| `clean` | allowed | nothing to do |
+| `clean-worktree` | allowed | allowed |
+| `unmerged-change-on-remote` | refused | refused |
+| `local-dirty`, `local-only-committed-changes` | refused | refused |
+
+### `rfleet workspace ls`
+
+List repos and their type
+
+```
+rfleet workspace ls [-l]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `-l` | Also show each repo's status |
+
+stdout: one row per repo in `workspace.toml` order, in aligned columns:
+`{repo}  {root|worktree|symlink}`, plus `{status}` with `-l`. The root repo, if any, comes
+first, and its status follows the same rules as a worktree's. Only `-l` touches git; it
+fetches each worktree.
+
+### `rfleet workspace rm-repo`
+
+Remove a repo from this workspace
+
+```
+rfleet workspace rm-repo <REPO> [--force | --dry-run]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in this workspace |
+| `--force` | Remove even if it has unmerged work |
+| `--dry-run` | Only print the status; change nothing |
+
+- The root repo is refused with ``{repo} is this workspace's root; use `rfleet workspace rm` `` (exit `1`).
+- A symlink is unlinked; the mirror clone is untouched.
+- For a worktree, rfleet removes the worktree, deletes the local `{branch}` branch in the
+  mirror clone, and deletes `origin/{branch}` if it still exists. A branch GitHub already
+  auto-deleted is fine. The entry is then dropped from `workspace.toml`.
+- A symlink whose branch a forced `reset-repo` kept keeps that branch, locally and on origin,
+  and stderr says `{repo}: branch {branch} kept (unmerged work)`. A new workspace with the
+  same name refuses to reuse it.
+- Without `--force`, a status other than `clean` or `clean-worktree` is refused with
+  `{repo} is {status}; pass --force to discard its changes` and nothing changes.
+- With `--force` on such a repo, rfleet first prints what will be lost, then removes it:
+  ```
+  warning: api is local-dirty; this will lose:
+    uncommitted: ?? new.txt
+    unmerged commit: 1a2b3c4 wip
+  ```
+- `--dry-run` prints the status to stdout and exits `0` if the repo is removable, `1` if not.
+  It can't be combined with `--force`.
+- stderr on success: `removed {repo}`.
+
+### `rfleet workspace reset-repo`
+
+Turn a worktree repo back into a symlink (deletes its branch once merged)
+
+```
+rfleet workspace reset-repo <REPO> [--force]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<REPO>` | Repo name in this workspace |
+| `--force` | Reset even if it has uncommitted or unmerged work (discards it) |
+
+- Removes the worktree and links the repo back to the mirror.
+- Without `--force`, only `clean-worktree` passes, and its merged `{branch}` branch is
+  deleted locally and on `origin`. Anything else is refused and nothing changes.
+- With `--force` on unmerged work, rfleet prints the same loss warning as `rm-repo`.
+  Uncommitted changes are lost, but the branch is kept, locally and on `origin`, and the repo is
+  marked `kept_branch = true`, keeping its `worktree_name`. A later `workspace edit` in this
+  workspace resumes it. A merged reset drops `worktree_name`, so the next `edit` starts over.
+- A symlink repo is left as it is. The root repo is refused, as with `rm-repo`.
+- stderr: `{repo}: back to symlink (merged branch {branch} deleted)` or
+  `{repo}: back to symlink (branch {branch} kept)`.
+
+### `rfleet workspace reset`
+
+Turn every worktree repo back into a symlink
+
+```
+rfleet workspace reset [--force]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `--force` | Also reset worktrees with uncommitted or unmerged work (discards it) |
+
+- Runs [`reset-repo`](#rfleet-workspace-reset-repo) on every worktree repo. The root repo is
+  never touched.
+- Without `--force`, repos that aren't `clean-worktree` are skipped, not refused. The rest are
+  still reset, and the exit code is `1` if any repo was skipped.
+- Each reset repo follows the `reset-repo` branch rules.
+- stderr: one `reset-repo` line per reset repo, and
+  `{repo}: left as worktree ({status}); pass --force to reset`.
+
+### `rfleet workspace rm`
+
+Delete this workspace
+
+```
+rfleet workspace rm [--force]
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `--force` | Remove even if some repos have uncommitted or unmerged work (discards it) |
+
+- Checks every repo first. Without `--force`, if any repo is not removable, nothing changes and
+  the error lists each blocker: `repos with unmerged work: api (local-dirty); pass --force to discard`.
+- Then removes every repo as `rm-repo` does, deletes `.rfleet/`, and removes the workspace
+  directory only if it is empty. Files rfleet didn't create are never deleted.
+- With a root repo, the guard covers it too. Members go first, then the root worktree, which
+  is the workspace directory itself, along with its branch locally and on origin. A root with
+  uncommitted files is `local-dirty`, so they are only lost with `--force`, after the warning.
+- With `--force`, the loss warning is printed for each repo that isn't removable.
+- Kept branches survive, as with `rm-repo`, and are listed as
+  `{repo}: branch {branch} kept (unmerged work)`.
+- stderr: `removed workspace`, or
+  `removed all repos; kept {dir} because it holds other files`.
+
+### `rfleet workspace git`
+
+Run a git command in each worktree repo
+
+```
+rfleet workspace git [--include-links] <ARGS>...
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `--include-links` | Also run in symlinked repos (these point at the shared mirror clone) |
+| `<ARGS>...` | The git command and its arguments |
+
+- Runs `git {ARGS}` in each repo in `workspace.toml` order. A `== {repo} ==` header goes to
+  stderr, and git's own output and stdin pass straight through.
+- Everything after the first argument goes to git, hyphens included:
+  `rfleet workspace git log --oneline -3`. Put `--include-links` before the git command.
+- Symlinked repos are skipped by default and listed afterwards. Running git in one acts on the
+  shared mirror clone that every workspace sees.
+- The root repo, if any, counts as a worktree and runs first.
+- Keeps going after a failure, then prints `git failed in: {repos}` and exits `1`.
+
+## completion
+
+Generate shell completion scripts
+
+### `rfleet completion zsh`
+
+Print the zsh completion script
+
+```
+rfleet completion zsh > "${fpath[1]}/_rfleet"
+```
+
+Then restart the shell, or run `autoload -U compinit && compinit`.
+
+## Files
+
+All files are TOML. rfleet writes each through a temp file and a rename, so a crash never
+leaves a half-written file.
+
+`{mirror}/.rfleet/manifest.toml`
+
+```toml
+[manifest]
+workspace_base_dir = "../dev-sandbox/workspaces"   # relative to the mirror, or absolute
+
+[[repo]]
+name = "api"
+default_branch = "main"
+remote_url = "git@github.com:acme/api.git"
+
+[[repo]]
+name = "ws-root"
+default_branch = "main"
+remote_url = "git@github.com:acme/ws-root.git"
+workspace_template_repo = true   # set by mirror set-ws-template; omitted otherwise
+```
+
+`{mirror}/.rfleet/templates/{name}.toml`
+
+```toml
+[template]
+name = "backend"
+
+[[repo]]
+name = "api"
+```
+
+`{workspace}/.rfleet/workspace.toml`
+
+```toml
+[workspace]
+name = "checkout-v2"
+manifest_dir = "/Users/me/src/mirror"
+
+[[repo]]
+name = "ws-root"
+type = "root"       # only when created from the template repo; always first
+worktree_name = "checkout-v2"
+
+[[repo]]
+name = "api"
+type = "worktree"
+worktree_name = "checkout-v2"   # the worktree's branch; --worktree-name sets another
+
+[[repo]]
+name = "web"
+type = "symlink"
+worktree_name = "web-fix"       # on a symlink, only alongside kept_branch
+kept_branch = true  # only after a forced reset-repo; omitted otherwise
+```

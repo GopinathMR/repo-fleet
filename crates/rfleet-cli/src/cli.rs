@@ -237,6 +237,29 @@ mod tests {
         );
     }
 
+    /// The Claude Code plugin ships its own copy of the reference (plugins are installed by
+    /// copying the plugin dir, so it can't link to docs/).
+    #[test]
+    fn plugin_reference_matches_docs() {
+        let docs = include_str!("../../../docs/cli-reference.md");
+        let plugin =
+            include_str!("../../../plugins/rfleet/skills/rfleet/references/cli-reference.md");
+        assert!(
+            docs == plugin,
+            "plugin reference is stale; run: cp docs/cli-reference.md plugins/rfleet/skills/rfleet/references/cli-reference.md"
+        );
+    }
+
+    #[test]
+    fn plugin_version_matches_crate() {
+        let manifest = include_str!("../../../plugins/rfleet/.claude-plugin/plugin.json");
+        let want = format!("\"version\": \"{}\"", env!("CARGO_PKG_VERSION"));
+        assert!(
+            manifest.contains(&want),
+            "plugins/rfleet/.claude-plugin/plugin.json must have {want}"
+        );
+    }
+
     #[test]
     fn verbose_accepts_bare_and_explicit_forms() {
         for args in [

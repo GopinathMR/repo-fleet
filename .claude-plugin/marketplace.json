@@ -1,0 +1,14 @@
+{
+  "name": "repo-fleet",
+  "description": "Claude Code plugins for rfleet multi-repo workspaces.",
+  "owner": {
+    "name": "GopinathMR"
+  },
+  "plugins": [
+    {
+      "name": "rfleet",
+      "source": "./plugins/rfleet",
+      "description": "Work safely in rfleet workspaces: make symlinked repos editable before changing them, block edits to the shared mirror, and return merged repos to symlinks."
+    }
+  ]
+}
