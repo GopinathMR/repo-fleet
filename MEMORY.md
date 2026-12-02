@@ -39,3 +39,13 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `cli::tests::cli_reference_doc_matches_help` fails if `docs/cli-reference.md` lacks a ``### `rfleet …` ``
   heading per leaf command or any clap help string verbatim. Document new commands in the same slice.
 - Gate: `cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all`.
+
+## Claude Code plugin (fleet/cli 03)
+- Marketplace `.claude-plugin/marketplace.json` (name `repo-fleet`) → plugin `plugins/rfleet/`
+  (skill `skills/rfleet/SKILL.md`, `references/cli-reference.md`, `hooks/hooks.json`).
+- `references/cli-reference.md` is a copy of `docs/cli-reference.md`; after editing docs run
+  `cp docs/cli-reference.md plugins/rfleet/skills/rfleet/references/cli-reference.md`
+  (test `plugin_reference_matches_docs`). `plugin.json` version must equal the crate version.
+- `rfleet hook pre-tool-use` (`crates/rfleet-cli/src/hook.rs`) uses `Workspace::discover(file)`
+  + `symlink_repo_for`; mirror clone paths aren't managed → allowed. `discover` resolves `..`.
+
