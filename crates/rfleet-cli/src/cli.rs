@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use clap::{ArgAction, Parser, Subcommand};
+use clap::{ArgAction, Args, Parser, Subcommand};
 
 /// Mirror git repos once, then build lightweight multi-repo workspaces from them.
 #[derive(Parser)]
@@ -19,8 +19,7 @@ pub struct Cli {
 #[derive(Subcommand)]
 pub enum Command {
     /// Manage the mirror: the directory holding one clone of every repo
-    #[command(subcommand)]
-    Mirror(MirrorCmd),
+    Mirror(MirrorArgs),
     /// Manage templates: named sets of repos to add to a workspace together
     #[command(subcommand)]
     Template(TemplateCmd),
@@ -30,6 +29,15 @@ pub enum Command {
     /// Generate shell completion scripts
     #[command(subcommand)]
     Completion(CompletionCmd),
+}
+
+#[derive(Args)]
+pub struct MirrorArgs {
+    /// Run `mirror git` in this repo only, not every repo
+    #[arg(long, value_name = "REPO")]
+    pub repo: Option<String>,
+    #[command(subcommand)]
+    pub cmd: MirrorCmd,
 }
 
 #[derive(Subcommand)]
@@ -262,10 +270,19 @@ mod tests {
     #[test]
     fn mirror_git_keeps_hyphenated_args_and_needs_one() {
         let cli = Cli::try_parse_from(["rfleet", "mirror", "git", "log", "-3"]).unwrap();
-        let Command::Mirror(MirrorCmd::Git { args }) = cli.command else {
+        let Command::Mirror(MirrorArgs {
+            repo: None,
+            cmd: MirrorCmd::Git { args },
+        }) = cli.command
+        else {
             panic!("expected mirror git");
         };
         assert_eq!(args, ["log", "-3"]);
+        let cli = Cli::try_parse_from(["rfleet", "mirror", "--repo=api", "git", "pull"]).unwrap();
+        let Command::Mirror(MirrorArgs { repo, .. }) = cli.command else {
+            panic!("expected mirror");
+        };
+        assert_eq!(repo.as_deref(), Some("api"));
         assert!(Cli::try_parse_from(["rfleet", "mirror", "git"]).is_err());
     }
 

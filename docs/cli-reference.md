@@ -75,6 +75,13 @@ and errors are prefixed `rfleet:`. Scripts and agents can read stdout without fi
 
 Manage the mirror: the directory holding one clone of every repo
 
+| Option | Description |
+|--------|-------------|
+| `--repo <REPO>` | Run `mirror git` in this repo only, not every repo |
+
+`--repo` goes before the subcommand (`rfleet mirror --repo=api git pull`) and only applies to
+[`mirror git`](#rfleet-mirror-git). With any other subcommand it is a usage error (exit `2`).
+
 ### `rfleet mirror init`
 
 Create .rfleet/manifest.toml (no-op if it exists)
@@ -174,15 +181,19 @@ rfleet mirror set-ws-template <REPO>
 Run a git command in each mirror repo
 
 ```
-rfleet mirror git <ARGS>...
+rfleet mirror [--repo <REPO>] git <ARGS>...
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `<ARGS>...` | The git command and its arguments |
+| `--repo <REPO>` (on `mirror`) | Run `mirror git` in this repo only, not every repo |
 
 - Runs `git {ARGS}` in each mirror clone, in manifest order. A `== {repo} ==` header goes to
   stderr first, and git's own output, prompts and stdin pass straight through.
+- With `--repo`, runs only in that clone: `rfleet mirror --repo=api git pull origin main`. A
+  repo not in the manifest is refused with `repo {repo} is not in the mirror manifest` (exit
+  `1`) and git doesn't run.
 - Every argument goes to git, hyphens included: `rfleet mirror git log --oneline -3`.
 - `rfleet mirror git pull origin main` brings every clone up to date. Workspace symlinks point
   at these clones, so every workspace sees the change.

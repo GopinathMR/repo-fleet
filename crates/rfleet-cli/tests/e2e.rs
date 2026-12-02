@@ -74,6 +74,15 @@ fn full_flow() {
     let ls = rfleet(&mirror, &["--verbose", "mirror", "ls"]);
     assert_eq!(stdout(&ls), "api");
     assert!(ls.stderr.is_empty(), "plain mirror ls runs no git");
+    // --repo narrows mirror git to one clone; it means nothing to other subcommands.
+    let one = rfleet(&mirror, &["mirror", "--repo=api", "git", "status", "-s"]);
+    assert!(one.status.success());
+    assert!(String::from_utf8_lossy(&one.stderr).contains("== api =="));
+    let ghost = rfleet(&mirror, &["mirror", "--repo", "ghost", "git", "status"]);
+    assert_eq!(ghost.status.code(), Some(1));
+    let misuse = rfleet(&mirror, &["mirror", "--repo=api", "ls"]);
+    assert_eq!(misuse.status.code(), Some(2));
+
     let ls = rfleet(&mirror, &["mirror", "ls", "-l"]);
     assert_eq!(stdout(&ls), format!("api  {url}  up-to-date"));
 

@@ -29,7 +29,7 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
-        Command::Mirror(cmd) => mirror::run(cmd),
+        Command::Mirror(args) => mirror::run(args),
         Command::Template(cmd) => template::run(cmd),
         Command::Workspace(cmd) => workspace::run(cmd),
         Command::Completion(CompletionCmd::Zsh) => {

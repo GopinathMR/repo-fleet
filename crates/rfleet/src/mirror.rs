@@ -157,12 +157,22 @@ impl Mirror {
             .collect()
     }
 
-    /// Run `git {args}` in every clone, in manifest order. See [`crate::Workspace::git`].
-    pub fn git<F: FnMut(&str)>(&self, args: &[String], before: F) -> Result<GitReport> {
+    /// Run `git {args}` in every clone, in manifest order, or only in clone `only`.
+    /// See [`crate::Workspace::git`].
+    pub fn git<F: FnMut(&str)>(
+        &self,
+        only: Option<&str>,
+        args: &[String],
+        before: F,
+    ) -> Result<GitReport> {
+        if let Some(name) = only {
+            self.repo(name)?;
+        }
         let dirs = self
             .manifest
             .repo
             .iter()
+            .filter(|r| only.is_none_or(|n| n == r.name))
             .map(|r| (r.name.clone(), self.repo_dir(&r.name)));
         let (ok, failed) = git::each(dirs, args, before)?;
         Ok(GitReport {

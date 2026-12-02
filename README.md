@@ -91,6 +91,7 @@ rfleet mirror set-ws-template ws-root            # new workspaces start as a wor
 # Keep the mirror current; every workspace's symlinks see these clones.
 rfleet mirror ls -l                              # api  acme/api  behind-origin ...
 rfleet mirror git pull origin main
+rfleet mirror --repo=api git log --oneline -3    # just one repo
 
 # 2. Optional: save a repo set you reuse as a template.
 rfleet template init backend
@@ -141,7 +142,7 @@ other files in the workspace directory, it keeps the directory.
 
 ```
 rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [-l]
-                  git <args>... | set-ws-template <repo>
+                  [--repo <repo>] git <args>... | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
 rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
                   edit <repo> [--worktree-name n]

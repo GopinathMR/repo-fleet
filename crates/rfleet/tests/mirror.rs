@@ -184,7 +184,9 @@ fn git_runs_in_every_clone_and_keeps_going() {
 
     let mut seen = vec![];
     let args = ["pull", "-q", "origin", "main"].map(String::from);
-    let report = mirror.git(&args, |r| seen.push(r.to_string())).unwrap();
+    let report = mirror
+        .git(None, &args, |r| seen.push(r.to_string()))
+        .unwrap();
     assert_eq!(seen, ["api", "web"]);
     assert_eq!((report.ok.len(), report.failed.len()), (2, 0));
     assert!(fx.mirror_dir().join("web/new.txt").exists());
@@ -192,9 +194,31 @@ fn git_runs_in_every_clone_and_keeps_going() {
     // A branch that exists only in web: api fails, web still runs.
     git(&fx.mirror_dir().join("web"), &["branch", "only-web"]);
     let args = ["rev-parse", "--verify", "-q", "only-web"].map(String::from);
-    let report = mirror.git(&args, |_| {}).unwrap();
+    let report = mirror.git(None, &args, |_| {}).unwrap();
     assert_eq!(
         (report.ok, report.failed),
         (vec!["web".into()], vec!["api".into()])
     );
+}
+
+#[test]
+fn git_with_repo_runs_only_in_that_clone() {
+    let fx = Fixture::new();
+    let (api, web) = (fx.remote("api"), fx.remote("web"));
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&api).unwrap();
+    mirror.add_repo(&web).unwrap();
+
+    let mut seen = vec![];
+    let args = ["status", "-s"].map(String::from);
+    let report = mirror
+        .git(Some("web"), &args, |r| seen.push(r.to_string()))
+        .unwrap();
+    assert_eq!(seen, ["web"]);
+    assert_eq!(report.ok, ["web"]);
+
+    assert!(matches!(
+        mirror.git(Some("ghost"), &args, |_| {}),
+        Err(rfleet::Error::UnknownRepo(_))
+    ));
 }
