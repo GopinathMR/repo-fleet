@@ -22,7 +22,7 @@ pub enum Error {
     #[error("repos with unmerged work: {}; pass --force to discard", fmt_blocked(.0))]
     Unremovable(Vec<(String, Status)>),
     #[error(
-        "branch {branch} already exists {where_} in {repo}; delete it or use another workspace name"
+        "branch {branch} already exists {where_} in {repo}; delete it or pick another name with --worktree-name"
     )]
     BranchExists {
         repo: String,
@@ -30,6 +30,10 @@ pub enum Error {
         /// "locally", "on origin", or "locally and on origin".
         where_: &'static str,
     },
+    #[error(
+        "{repo} has kept branch {branch} with unmerged work; run edit without --worktree-name to resume it, or delete the branch first"
+    )]
+    KeptBranch { repo: String, branch: String },
     #[error("{0} is this workspace's root; use `rfleet workspace rm`")]
     RootRepo(String),
     #[error("{} is not empty", .0.display())]

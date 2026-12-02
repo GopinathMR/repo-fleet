@@ -33,7 +33,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
 | workspace | `{workspace base dir}/{name}`, with `.rfleet/workspace.toml`. One per feature or task. |
 | symlink repo | A workspace entry that links to the mirror clone. Read-only context, nothing copied. |
 | worktree repo | A workspace entry that is a `git worktree` of the mirror clone, on a branch named after the workspace. |
-| worktree name | The branch of a worktree repo, written `{branch}` below: `worktree_name` on its `[[repo]]` entry in `workspace.toml`. Defaults to the workspace name; `workspace edit --worktree-name` picks another. |
+| worktree name | The branch of a worktree repo, written `{branch}` below: `worktree_name` on its `[[repo]]` entry in `workspace.toml`. Defaults to the workspace name; `--worktree-name` on `workspace edit` or `workspace add-repo --edit` picks another. |
 | template | A named list of mirror repos, at `.rfleet/templates/{name}.toml`, to add to a workspace in one step. |
 | workspace template repo | The one mirror repo (set with `mirror set-ws-template`) that new workspaces are created from. Use it for shared files at the workspace root, such as `CLAUDE.md`, `MEMORY.md` or agent hooks. |
 | root repo | In a workspace made from the template repo, the workspace directory itself: a worktree of that repo on branch `{workspace}`, listed with type `root`. |
@@ -283,18 +283,24 @@ rfleet workspace init <NAME>
 Add a mirror repo to this workspace as a read-only symlink
 
 ```
-rfleet workspace add-repo <REPO> [--edit]
+rfleet workspace add-repo [OPTIONS] <REPO>
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `<REPO>` | Repo name in the mirror |
 | `--edit` | Create a worktree instead of a symlink |
+| `--worktree-name <NAME>` | Branch for the worktree instead of the workspace name (needs --edit) |
 
 - Without `--edit`, `{workspace}/{repo}` becomes a symlink to the mirror clone. With `--edit`,
-  it becomes a worktree, exactly as [`workspace edit`](#rfleet-workspace-edit) creates one.
-- A repo already in the workspace is left unchanged, whatever its type.
-- stderr: `{repo}: linked (read-only)`, `{repo}: worktree`, or
+  it becomes a worktree on `{branch}` (`--worktree-name`, else the workspace name), created and
+  checked exactly as [`workspace edit`](#rfleet-workspace-edit) does, and `worktree_name` is
+  saved on its entry.
+- `--worktree-name` without `--edit` is a usage error (exit `2`).
+- A repo already in the workspace is left unchanged, whatever its type. If it is a symlink and
+  `--edit` was given, stderr adds
+  ``{repo}: is a symlink; use `rfleet workspace edit {repo}` to make it a worktree``.
+- stderr: `{repo}: linked (read-only)`, `{repo}: worktree on branch {branch}`, or
   `{repo}: already in workspace, unchanged`.
 
 ### `rfleet workspace edit`
@@ -319,15 +325,19 @@ rfleet workspace edit [OPTIONS] <REPO>
   `--no-track`, so a later `git push -u origin {branch}` goes to its own branch and not to the
   default.
 - If the branch already exists, locally or on origin, the command is refused:
-  `branch feat already exists locally in api; delete it or use another workspace name`. The one
-  exception is a branch this workspace's own forced `reset-repo` kept (marked
-  `kept_branch = true` in `workspace.toml`) when `{branch}` is that same name. That branch is
-  reused with its commits, locally if it is there and from `origin/{branch}` otherwise.
+  `branch feat already exists locally in api; delete it or pick another name with --worktree-name`.
+  The one exception is a branch this workspace's own forced `reset-repo` kept (marked
+  `kept_branch = true` in `workspace.toml`). That branch is reused with its commits, locally if
+  it is there and from `origin/{branch}` otherwise.
+- With a kept branch, `--worktree-name` naming a different branch is refused, so the kept work
+  is never silently dropped: ``{repo} has kept branch {branch} with unmerged work; run edit
+  without --worktree-name to resume it, or delete the branch first``.
 - If the worktree can't be created, the symlink is put back.
 - Refused when `{branch}` equals the repo's default branch (e.g. a workspace named `main`), or
   is not a valid git branch name. Teardown deletes the branch, so this keeps it away from
   `main`.
-- A repo that is already a worktree is left unchanged. stderr: `{repo}: worktree` or
+- A repo that is already a worktree is left unchanged, even with a different
+  `--worktree-name`. stderr: `{repo}: worktree on branch {branch}` or
   `{repo}: already in workspace, unchanged`.
 
 ### `rfleet workspace apply-template`
@@ -588,7 +598,7 @@ worktree_name = "checkout-v2"
 [[repo]]
 name = "api"
 type = "worktree"
-worktree_name = "checkout-v2"   # the worktree's branch; edit --worktree-name sets another
+worktree_name = "checkout-v2"   # the worktree's branch; --worktree-name sets another
 
 [[repo]]
 name = "web"

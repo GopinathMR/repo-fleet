@@ -17,7 +17,7 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
   return `Error::RootRepo`. `remove` partitions root out and removes it last.
 - Branch rule: worktree creation refuses an existing `{ws}` branch (local or origin) unless the entry has
   `kept_branch` (set only by a forced reset). `delete_branch` is the one place branches get deleted.
-- Worktree branch = `[[repo]] worktree_name` (written on every worktree/root entry; absent in old files → workspace name). Always resolve via `Workspace::worktree_name(repo)` / `RepoState.branch`, never `ws.name()`. Merged reset drops it; forced reset keeps it with `kept_branch`. `check_branch` (default-branch + `git check-ref-format --branch`) guards create and delete.
+- Worktree branch = `[[repo]] worktree_name` (written on every worktree/root entry; absent in old files → workspace name). Always resolve via `Workspace::worktree_name(repo)` / `RepoState.branch`, never `ws.name()`. Merged reset drops it; forced reset keeps it with `kept_branch`, and `edit` refuses a different name over a kept branch (`Error::KeptBranch`) so kept work is never orphaned. `check_branch` (default-branch + `git check-ref-format --branch`) guards create and delete.
 
 ## Traps
 - clap optional-value flag: `--verbose` needs `require_equals = true`, or `rfleet --verbose template ls`

@@ -19,8 +19,8 @@ fn mirror(fx: &Fixture) -> Mirror {
 /// Workspace `feat` with the root, `api` as a worktree and `web` as a symlink.
 fn setup(fx: &Fixture) -> Workspace {
     let mut ws = mirror(fx).init_workspace("feat").unwrap().into_inner();
-    ws.add_repo("api", Mode::Edit).unwrap();
-    ws.add_repo("web", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Edit, None).unwrap();
+    ws.add_repo("web", Mode::Link, None).unwrap();
     ws
 }
 
@@ -114,7 +114,7 @@ fn root_is_refused_by_member_commands() {
     let mut ws = setup(&fx);
     let root = ws.repo_state("ws-root").unwrap();
     assert!(matches!(
-        ws.add_repo("ws-root", Mode::Link),
+        ws.add_repo("ws-root", Mode::Link, None),
         Err(Error::RootRepo(_))
     ));
     assert!(matches!(ws.edit("ws-root", None), Err(Error::RootRepo(_))));

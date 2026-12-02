@@ -22,21 +22,32 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
     let mut ws = Workspace::discover(cwd()?)?;
     match cmd {
         WorkspaceCmd::Init { .. } => unreachable!("handled above"),
-        WorkspaceCmd::AddRepo { repo, edit } => {
-            let added = ws.add_repo(&repo, mode(edit))?;
-            report(&repo, added);
+        WorkspaceCmd::AddRepo {
+            repo,
+            edit,
+            worktree_name,
+        } => {
+            let added = ws.add_repo(&repo, mode(edit), worktree_name.as_deref())?;
+            report(&ws, &repo, added);
+            let linked = ws
+                .repos()
+                .iter()
+                .any(|r| r.name == repo && r.kind == RepoKind::Symlink);
+            if edit && added == Added::AlreadyPresent && linked {
+                eprintln!("{repo}: is a symlink; use `rfleet workspace edit {repo}` to make it a worktree");
+            }
         }
         WorkspaceCmd::Edit {
             repo,
             worktree_name,
         } => {
             let added = ws.edit(&repo, worktree_name.as_deref())?;
-            report(&repo, added);
+            report(&ws, &repo, added);
         }
         WorkspaceCmd::ApplyTemplate { template, edit } => {
             let t = ws.mirror().template(&template)?;
             for (repo, added) in ws.apply_template(&t, mode(edit))? {
-                report(&repo, added);
+                report(&ws, &repo, added);
             }
         }
         WorkspaceCmd::Git {
@@ -194,10 +205,13 @@ fn mode(edit: bool) -> Mode {
     }
 }
 
-fn report(repo: &str, added: Added) {
+fn report(ws: &Workspace, repo: &str, added: Added) {
     match added {
         Added::Linked => eprintln!("{repo}: linked (read-only)"),
-        Added::Worktree => eprintln!("{repo}: worktree"),
+        Added::Worktree => {
+            let branch = ws.worktree_name(repo).unwrap_or(ws.name());
+            eprintln!("{repo}: worktree on branch {branch}")
+        }
         Added::AlreadyPresent => eprintln!("{repo}: already in workspace, unchanged"),
     }
 }

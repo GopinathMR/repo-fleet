@@ -93,7 +93,21 @@ fn full_flow() {
     );
     assert_eq!(stdout(&ls), "api  symlink");
 
-    assert!(rfleet(&ws, &["workspace", "edit", "api"]).status.success());
+    // --worktree-name needs --edit; add-repo --edit on a symlink points at `edit`.
+    let bad = rfleet(
+        &ws,
+        &["workspace", "add-repo", "api", "--worktree-name", "x"],
+    );
+    assert_eq!(bad.status.code(), Some(2));
+    let again = rfleet(&ws, &["workspace", "add-repo", "api", "--edit"]);
+    assert!(String::from_utf8_lossy(&again.stderr).contains("use `rfleet workspace edit api`"));
+
+    let edit = rfleet(
+        &ws,
+        &["workspace", "edit", "api", "--worktree-name", "feat-api"],
+    );
+    assert!(edit.status.success());
+    assert!(String::from_utf8_lossy(&edit.stderr).contains("api: worktree on branch feat-api"));
     fs::write(ws.join("api/new.txt"), "x").unwrap();
     assert_eq!(
         stdout(&rfleet(&ws, &["workspace", "status-repo", "api"])),

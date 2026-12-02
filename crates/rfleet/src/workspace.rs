@@ -193,8 +193,15 @@ impl Workspace {
         config::save(&workspace_path(&self.dir), &self.file)
     }
 
-    /// Add a mirror repo. Already present → unchanged, [`Added::AlreadyPresent`].
-    pub fn add_repo(&mut self, name: &str, mode: Mode) -> Result<Added> {
+    /// Add a mirror repo. [`Mode::Edit`] makes a worktree on branch `worktree_name`, default
+    /// the workspace name (ignored for [`Mode::Link`]). Already present → unchanged,
+    /// [`Added::AlreadyPresent`].
+    pub fn add_repo(
+        &mut self,
+        name: &str,
+        mode: Mode,
+        worktree_name: Option<&str>,
+    ) -> Result<Added> {
         if let Ok(entry) = self.entry(name) {
             if entry.kind == RepoKind::Root {
                 return Err(Error::RootRepo(name.into()));
@@ -214,7 +221,7 @@ impl Workspace {
                 Ok(Added::Linked)
             }
             Mode::Edit => {
-                let branch = self.name().to_string();
+                let branch = worktree_name.unwrap_or(self.name()).to_string();
                 self.add_worktree(&repo, &branch, false)?;
                 self.set_entry(entry(name, RepoKind::Worktree, Some(branch)))?;
                 Ok(Added::Worktree)
@@ -234,7 +241,14 @@ impl Workspace {
         }
         let stored = self.worktree_name(name)?.to_string();
         let branch = worktree_name.map_or(stored.clone(), str::to_string);
-        let kept = entry.kept_branch && branch == stored;
+        if entry.kept_branch && branch != stored {
+            // Switching names would silently orphan the kept work.
+            return Err(Error::KeptBranch {
+                repo: name.into(),
+                branch: stored,
+            });
+        }
+        let kept = entry.kept_branch;
         let repo = self.mirror.repo(name)?.clone();
         let path = self.repo_path(name);
         if path.is_symlink() {
@@ -257,7 +271,7 @@ impl Workspace {
         template
             .repos
             .iter()
-            .map(|r| Ok((r.clone(), self.add_repo(r, mode)?)))
+            .map(|r| Ok((r.clone(), self.add_repo(r, mode, None)?)))
             .collect()
     }
 

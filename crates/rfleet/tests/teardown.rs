@@ -12,8 +12,8 @@ fn setup(fx: &Fixture) -> Workspace {
     m.add_repo(&fx.remote("api")).unwrap();
     m.add_repo(&fx.remote("web")).unwrap();
     let mut ws = m.init_workspace("feat").unwrap().into_inner();
-    ws.add_repo("api", Mode::Edit).unwrap();
-    ws.add_repo("web", Mode::Link).unwrap();
+    ws.add_repo("api", Mode::Edit, None).unwrap();
+    ws.add_repo("web", Mode::Link, None).unwrap();
     ws
 }
 
@@ -230,7 +230,7 @@ fn removing_a_kept_branch_symlink_leaves_branch_and_new_workspace_refuses_it() {
 
     let mut again = mirror.init_workspace("feat").unwrap().into_inner();
     assert!(matches!(
-        again.add_repo("api", Mode::Edit),
+        again.add_repo("api", Mode::Edit, None),
         Err(Error::BranchExists {
             where_: "locally",
             ..
@@ -373,4 +373,37 @@ fn edit_refuses_invalid_or_default_worktree_names() {
         );
         assert!(ws.dir().join("web").is_symlink(), "symlink put back");
     }
+}
+
+#[test]
+fn add_repo_edit_with_worktree_name() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    ws.remove_repo(&ws.repo_state("web").unwrap(), Force::No)
+        .unwrap();
+
+    ws.add_repo("web", Mode::Edit, Some("fix/web")).unwrap();
+    let web = ws.dir().join("web");
+    assert_eq!(git(&web, &["branch", "--show-current"]), "fix/web");
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("fix/web"));
+}
+
+#[test]
+fn edit_refuses_a_new_name_over_a_kept_branch() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    commit_file(&wt(&ws), "f.txt", "1", "work");
+    ws.reset_repo(&ws.repo_state("api").unwrap(), Force::Yes)
+        .unwrap();
+
+    let err = ws.edit("api", Some("other")).unwrap_err();
+    assert!(
+        matches!(err, Error::KeptBranch { ref branch, .. } if branch == "feat"),
+        "{err}"
+    );
+    assert!(wt(&ws).is_symlink(), "nothing changed");
+    assert!(ws.repos()[0].kept_branch);
+
+    ws.edit("api", Some("feat")).unwrap(); // naming the kept branch resumes it
+    assert!(wt(&ws).join("f.txt").exists());
 }

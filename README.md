@@ -102,10 +102,11 @@ cd "$(rfleet workspace init checkout-v2)"
 rfleet workspace apply-template backend
 rfleet workspace add-repo web
 rfleet workspace edit api            # api becomes a worktree on branch checkout-v2
+rfleet workspace edit infra --worktree-name fix/infra-dns   # or pick the branch name
 
 # 4. Work, or start an agent here. Run git in every worktree repo at once:
 rfleet workspace git status -sb
-rfleet workspace git push -u origin checkout-v2
+rfleet workspace git push -u origin HEAD    # each repo pushes its own branch
 
 # 5. After the PR merges, tear down.
 rfleet workspace ls -l               # each repo's status
@@ -142,7 +143,8 @@ other files in the workspace directory, it keeps the directory.
 rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [-l]
                   git <args>... | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
-rfleet workspace  init <name> | add-repo <repo> [--edit] | edit <repo> [--worktree-name n]
+rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
+                  edit <repo> [--worktree-name n]
                   apply-template <name> | status-repo <repo> | ls [-l]
                   git [--include-links] <args>...
                   rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
