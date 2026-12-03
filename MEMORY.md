@@ -13,6 +13,8 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
   same for mirror clones (`mirror_status::classify_mirror`). `git::each` backs both `mirror git` and
   `workspace git`.
 - `rfleet mirror --repo=X git …`: `--repo` lives on `MirrorArgs` (mirror level, per user), filters `Mirror::git(only, …)`; any other mirror subcommand with `--repo` → clap usage error (exit 2) in `mirror::run`.
+- Env read only in CLI (`main.rs::mirror()` → `Mirror::discover(cwd, fallback)`): library never calls `env::var` (process-global, racy in parallel tests). `RFLEET_MIRROR_DIR` is fallback after the walk. `workspace --workspace=N` = `mirror()?.workspace(N)`; init + flag → exit 2. Hooks still path-only.
+- e2e: test env vars with `.env(...)` on the child `Command` (`rfleet_env` helper), never `set_var`.
 - Root worktree (template repo) = first `[[repo]]` entry with `type = "root"`; `repo_path` maps it to the
   workspace dir. Loops pick it up for free; guards (`add_repo`, `edit`, `remove_repo`, `reset_repo`)
   return `Error::RootRepo`. `remove` partitions root out and removes it last.
