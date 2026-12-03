@@ -114,8 +114,9 @@ rfleet workspace ls -l               # each repo's status
 rfleet workspace rm                  # refuses if anything would be lost
 ```
 
-Commands work from anywhere inside a workspace, including from inside a symlinked repo.
-Without a template repo, step 3 creates a plain directory instead of a `ws-root` worktree.
+Commands work from anywhere inside a workspace, including from inside a symlinked repo. From
+any other directory, set `RFLEET_MIRROR_DIR` to the mirror and pick a workspace with
+`rfleet workspace --workspace=<name> …`. Without a template repo, step 3 creates a plain directory instead of a `ws-root` worktree.
 
 ## Repo status
 
