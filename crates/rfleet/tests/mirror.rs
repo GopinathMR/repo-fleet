@@ -108,14 +108,36 @@ fn discover_from_subdirectory_and_fails_outside() {
     Mirror::init(fx.mirror_dir()).unwrap();
     let deep = fx.mirror_dir().join("a/b/c");
     fs::create_dir_all(&deep).unwrap();
-    assert_eq!(Mirror::discover(&deep).unwrap().dir(), fx.mirror_dir());
+    assert_eq!(
+        Mirror::discover(&deep, None).unwrap().dir(),
+        fx.mirror_dir()
+    );
 
     let outside = fx.root().join("elsewhere");
     fs::create_dir_all(&outside).unwrap();
     assert!(matches!(
-        Mirror::discover(&outside),
+        Mirror::discover(&outside, None),
         Err(Error::NotInMirror(_))
     ));
+}
+
+#[test]
+fn discover_falls_back_only_when_the_walk_finds_nothing() {
+    let fx = Fixture::new();
+    Mirror::init(fx.mirror_dir()).unwrap();
+    let other = fx.root().join("other");
+    Mirror::init(&other).unwrap();
+    let outside = fx.root().join("elsewhere");
+    fs::create_dir_all(&outside).unwrap();
+
+    let found = Mirror::discover(&outside, Some(&fx.mirror_dir())).unwrap();
+    assert_eq!(found.dir(), fx.mirror_dir());
+    // Inside a mirror the walk wins over the fallback.
+    let found = Mirror::discover(&other, Some(&fx.mirror_dir())).unwrap();
+    assert_eq!(found.dir(), other);
+
+    let bad = Mirror::discover(&outside, Some(&outside));
+    assert!(matches!(bad, Err(Error::BadMirrorDir(d)) if d == outside));
 }
 
 fn statuses(mirror: &Mirror) -> Vec<(String, MirrorStatus)> {

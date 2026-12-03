@@ -46,6 +46,20 @@ in the current directory or any parent, so they work from inside any of its repo
 ones included. `rfleet` reads the shell's `$PWD` for this, because macOS resolves symlinks in
 the physical working directory.
 
+**From anywhere else.** When the current directory is in neither a mirror nor a workspace,
+commands that need the mirror use `$RFLEET_MIRROR_DIR`: the mirror's root directory (the one
+holding `.rfleet/manifest.toml`), absolute or relative to the current directory. An empty value
+counts as unset. The walk up from the current directory always comes first, so the variable never
+overrides the mirror you're in. To pick a workspace from outside it, pass
+[`--workspace <NAME>`](#workspace): it opens `{workspace_base_dir}/{NAME}` of the mirror found
+that way, and wins over the workspace the current directory is in.
+
+```sh
+export RFLEET_MIRROR_DIR=~/src/mirror
+rfleet mirror ls
+rfleet workspace --workspace=checkout-v2 edit api
+```
+
 **Names.** Repo, template and workspace names must be plain names: not empty, not `.` or `..`,
 and without `/` or `\`.
 
@@ -263,6 +277,23 @@ stdout: one repo name per line, in the order they were added.
 ## workspace
 
 Manage workspaces: per-task directories of symlinked or worktree repos
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <NAME>` | Act on this workspace in the mirror's workspace base dir instead of the current one |
+
+`--workspace` goes before the subcommand (`rfleet workspace --workspace=checkout-v2 ls`) and
+works with every subcommand except [`init`](#rfleet-workspace-init), where it is a usage error
+(exit `2`). The mirror is found as described under [Concepts](#concepts). An unknown name fails
+with `workspace {NAME} not found`.
+
+Errors when nothing is found:
+
+- No mirror: `no .rfleet/manifest.toml found in {dir} or any parent, and $RFLEET_MIRROR_DIR is not set`.
+- `$RFLEET_MIRROR_DIR` points at a directory without a manifest:
+  `$RFLEET_MIRROR_DIR is {dir}, which has no .rfleet/manifest.toml`.
+- No workspace and no `--workspace`:
+  `no .rfleet/workspace.toml found in {dir} or any parent; pass --workspace <name> to pick one`.
 
 ### `rfleet workspace init`
 

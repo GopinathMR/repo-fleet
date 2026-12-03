@@ -50,6 +50,109 @@ fn rfleet(cwd: &Path, args: &[&str]) -> Output {
         .unwrap()
 }
 
+/// `rfleet` with `$RFLEET_MIRROR_DIR` set (an empty value counts as unset).
+fn rfleet_env(cwd: &Path, mirror_dir: &str, args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_rfleet"))
+        .args(args)
+        .current_dir(cwd)
+        .env("PWD", cwd)
+        .env("RFLEET_MIRROR_DIR", mirror_dir)
+        .output()
+        .unwrap()
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+#[test]
+fn mirror_dir_env_from_outside() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+
+    // Relative to the cwd.
+    let ls = rfleet_env(&away, "../mirror", &["mirror", "ls"]);
+    assert!(ls.status.success(), "{}", stderr(&ls));
+    let init = rfleet_env(&away, mirror.to_str().unwrap(), &["workspace", "init", "w"]);
+    assert_eq!(
+        stdout(&init),
+        root.join("dev-sandbox/workspaces/w").display().to_string()
+    );
+
+    for unset in [
+        rfleet(&away, &["mirror", "ls"]),
+        rfleet_env(&away, "", &["mirror", "ls"]),
+    ] {
+        assert_eq!(unset.status.code(), Some(1));
+        assert!(stderr(&unset).contains("or any parent, and $RFLEET_MIRROR_DIR is not set"));
+    }
+    let bad = rfleet_env(&away, away.to_str().unwrap(), &["template", "ls"]);
+    assert_eq!(bad.status.code(), Some(1));
+    assert!(stderr(&bad).contains(&format!(
+        "$RFLEET_MIRROR_DIR is {}, which has no .rfleet/manifest.toml",
+        away.display()
+    )));
+}
+
+#[test]
+fn workspace_flag_picks_a_workspace_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let url = remote(root, "api");
+    let mirror = root.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", m]).status.success());
+    assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+        .status
+        .success());
+    for name in ["one", "two"] {
+        assert!(rfleet(&mirror, &["workspace", "init", name])
+            .status
+            .success());
+    }
+    let two = root.join("dev-sandbox/workspaces/two");
+
+    let add = rfleet_env(
+        &away,
+        m,
+        &["workspace", "--workspace=one", "add-repo", "api"],
+    );
+    assert!(add.status.success(), "{}", stderr(&add));
+    let edit = rfleet_env(
+        &away,
+        m,
+        &["workspace", "--workspace", "one", "edit", "api"],
+    );
+    assert!(
+        stderr(&edit).contains("api: worktree on branch one"),
+        "{}",
+        stderr(&edit)
+    );
+    // The flag wins over the workspace the cwd is in; the mirror comes from that workspace.
+    let ls = rfleet(&two, &["workspace", "--workspace=one", "ls"]);
+    assert_eq!(stdout(&ls), "api  worktree");
+    assert_eq!(stdout(&rfleet(&two, &["workspace", "ls"])), "");
+
+    let none = rfleet(&away, &["workspace", "ls"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(stderr(&none).contains("or any parent; pass --workspace <name> to pick one"));
+    let unknown = rfleet_env(&away, m, &["workspace", "--workspace=nope", "ls"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("workspace nope not found"));
+    let no_mirror = rfleet(&away, &["workspace", "--workspace=one", "ls"]);
+    assert!(stderr(&no_mirror).contains("$RFLEET_MIRROR_DIR is not set"));
+    let misuse = rfleet(&mirror, &["workspace", "--workspace=one", "init", "three"]);
+    assert_eq!(misuse.status.code(), Some(2));
+}
+
 fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).trim_end().to_string()
 }

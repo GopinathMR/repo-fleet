@@ -5,7 +5,7 @@ mod template;
 mod workspace;
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{CommandFactory, Parser};
@@ -59,6 +59,15 @@ pub(crate) fn cwd() -> anyhow::Result<PathBuf> {
         }
     }
     Ok(physical)
+}
+
+/// The mirror for the cwd, falling back to a non-empty `$RFLEET_MIRROR_DIR`.
+pub(crate) fn mirror() -> anyhow::Result<rfleet::Mirror> {
+    let fallback = std::env::var_os("RFLEET_MIRROR_DIR").filter(|v| !v.is_empty());
+    Ok(rfleet::Mirror::discover(
+        cwd()?,
+        fallback.as_deref().map(Path::new),
+    )?)
 }
 
 /// Left-aligned columns padded to the widest cell.

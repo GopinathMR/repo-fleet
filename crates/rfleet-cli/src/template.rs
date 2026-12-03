@@ -1,12 +1,10 @@
 use std::process::ExitCode;
 
-use rfleet::Mirror;
-
 use crate::cli::TemplateCmd;
-use crate::cwd;
+use crate::mirror;
 
 pub fn run(cmd: TemplateCmd) -> anyhow::Result<ExitCode> {
-    let mirror = Mirror::discover(cwd()?)?;
+    let mirror = mirror()?;
     match cmd {
         TemplateCmd::Init { name } => {
             let verb = if mirror.init_template(&name)?.created() {
