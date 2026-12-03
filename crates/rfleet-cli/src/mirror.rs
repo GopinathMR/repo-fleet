@@ -5,7 +5,7 @@ use rfleet::{AddRepo, Mirror, MirrorStatus};
 use clap::CommandFactory;
 
 use crate::cli::{Cli, MirrorArgs, MirrorCmd};
-use crate::{cwd, print_table};
+use crate::{cwd, mirror, print_table};
 
 pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
     if repo.is_some() && !matches!(cmd, MirrorCmd::Git { .. }) {
@@ -44,7 +44,7 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
             }
         }
         MirrorCmd::AddRepo { repo } => {
-            let mut mirror = Mirror::discover(cwd()?)?;
+            let mut mirror = mirror()?;
             let verb = match mirror.add_repo(&repo)? {
                 AddRepo::Cloned => "cloned",
                 AddRepo::Refreshed => "refreshed",
@@ -52,7 +52,7 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
             eprintln!("{verb} {repo}");
         }
         MirrorCmd::Ls { long } => {
-            let mirror = Mirror::discover(cwd()?)?;
+            let mirror = mirror()?;
             if !long {
                 for r in mirror.repos() {
                     println!("{}", r.name);
@@ -75,11 +75,11 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
             }
         }
         MirrorCmd::SetWsTemplate { repo } => {
-            Mirror::discover(cwd()?)?.set_workspace_template(&repo)?;
+            mirror()?.set_workspace_template(&repo)?;
             eprintln!("{repo}: new workspaces will be worktrees of this repo");
         }
         MirrorCmd::Git { args } => {
-            let mirror = Mirror::discover(cwd()?)?;
+            let mirror = mirror()?;
             let report = mirror.git(repo.as_deref(), &args, |repo| eprintln!("== {repo} =="))?;
             if !report.failed.is_empty() {
                 eprintln!("git failed in: {}", report.failed.join(", "));

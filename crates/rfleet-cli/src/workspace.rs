@@ -1,13 +1,13 @@
 use std::process::ExitCode;
 
-use rfleet::{Added, Force, Mirror, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
+use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
 
 use crate::cli::WorkspaceCmd;
-use crate::{cwd, print_table};
+use crate::{cwd, mirror, print_table};
 
 pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
     if let WorkspaceCmd::Init { name } = &cmd {
-        let init = Mirror::discover(cwd()?)?.init_workspace(name)?;
+        let init = mirror()?.init_workspace(name)?;
         let verb = if init.created() {
             "created"
         } else {

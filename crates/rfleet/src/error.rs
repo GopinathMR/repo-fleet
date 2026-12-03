@@ -5,9 +5,19 @@ use crate::Status;
 /// Every failure the library can report.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("no .rfleet/manifest.toml found in {} or any parent", .0.display())]
+    #[error(
+        "no .rfleet/manifest.toml found in {} or any parent, and $RFLEET_MIRROR_DIR is not set",
+        .0.display()
+    )]
     NotInMirror(PathBuf),
-    #[error("no .rfleet/workspace.toml found in {} or any parent", .0.display())]
+    #[error("$RFLEET_MIRROR_DIR is {}, which has no .rfleet/manifest.toml", .0.display())]
+    BadMirrorDir(PathBuf),
+    #[error("no .rfleet/manifest.toml in {}", .0.display())]
+    NoManifest(PathBuf),
+    #[error(
+        "no .rfleet/workspace.toml found in {} or any parent; pass --workspace <name> to pick one",
+        .0.display()
+    )]
     NotInWorkspace(PathBuf),
     #[error("repo {0} is not in the mirror manifest")]
     UnknownRepo(String),

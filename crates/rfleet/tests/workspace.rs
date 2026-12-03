@@ -87,7 +87,10 @@ fn discover_from_anywhere_inside_including_symlinked_repo() {
         assert_eq!(found.mirror().dir(), fx.mirror_dir());
     }
     // Mirror commands work from inside a workspace too.
-    assert_eq!(Mirror::discover(ws.dir()).unwrap().dir(), fx.mirror_dir());
+    assert_eq!(
+        Mirror::discover(ws.dir(), None).unwrap().dir(),
+        fx.mirror_dir()
+    );
 
     assert!(matches!(
         Workspace::discover(fx.mirror_dir()),
