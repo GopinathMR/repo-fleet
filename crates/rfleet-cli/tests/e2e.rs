@@ -100,6 +100,59 @@ fn mirror_dir_env_from_outside() {
     )));
 }
 
+#[test]
+fn workspace_flag_picks_a_workspace_by_name() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let url = remote(root, "api");
+    let mirror = root.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", m]).status.success());
+    assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+        .status
+        .success());
+    for name in ["one", "two"] {
+        assert!(rfleet(&mirror, &["workspace", "init", name])
+            .status
+            .success());
+    }
+    let two = root.join("dev-sandbox/workspaces/two");
+
+    let add = rfleet_env(
+        &away,
+        m,
+        &["workspace", "--workspace=one", "add-repo", "api"],
+    );
+    assert!(add.status.success(), "{}", stderr(&add));
+    let edit = rfleet_env(
+        &away,
+        m,
+        &["workspace", "--workspace", "one", "edit", "api"],
+    );
+    assert!(
+        stderr(&edit).contains("api: worktree on branch one"),
+        "{}",
+        stderr(&edit)
+    );
+    // The flag wins over the workspace the cwd is in; the mirror comes from that workspace.
+    let ls = rfleet(&two, &["workspace", "--workspace=one", "ls"]);
+    assert_eq!(stdout(&ls), "api  worktree");
+    assert_eq!(stdout(&rfleet(&two, &["workspace", "ls"])), "");
+
+    let none = rfleet(&away, &["workspace", "ls"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(stderr(&none).contains("or any parent; pass --workspace <name> to pick one"));
+    let unknown = rfleet_env(&away, m, &["workspace", "--workspace=nope", "ls"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("workspace nope not found"));
+    let no_mirror = rfleet(&away, &["workspace", "--workspace=one", "ls"]);
+    assert!(stderr(&no_mirror).contains("$RFLEET_MIRROR_DIR is not set"));
+    let misuse = rfleet(&mirror, &["workspace", "--workspace=one", "init", "three"]);
+    assert_eq!(misuse.status.code(), Some(2));
+}
+
 fn stdout(o: &Output) -> String {
     String::from_utf8_lossy(&o.stdout).trim_end().to_string()
 }

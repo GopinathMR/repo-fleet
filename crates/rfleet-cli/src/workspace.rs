@@ -2,11 +2,21 @@ use std::process::ExitCode;
 
 use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
 
-use crate::cli::WorkspaceCmd;
+use clap::CommandFactory;
+
+use crate::cli::{Cli, WorkspaceArgs, WorkspaceCmd};
 use crate::{cwd, mirror, print_table};
 
-pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
+pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<ExitCode> {
     if let WorkspaceCmd::Init { name } = &cmd {
+        if workspace.is_some() {
+            Cli::command()
+                .error(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "--workspace can't be used with `rfleet workspace init`",
+                )
+                .exit(); // usage error, exit 2
+        }
         let init = mirror()?.init_workspace(name)?;
         let verb = if init.created() {
             "created"
@@ -19,7 +29,10 @@ pub fn run(cmd: WorkspaceCmd) -> anyhow::Result<ExitCode> {
         return Ok(ExitCode::SUCCESS);
     }
 
-    let mut ws = Workspace::discover(cwd()?)?;
+    let mut ws = match workspace {
+        Some(name) => mirror()?.workspace(&name)?,
+        None => Workspace::discover(cwd()?)?,
+    };
     match cmd {
         WorkspaceCmd::Init { .. } => unreachable!("handled above"),
         WorkspaceCmd::AddRepo {

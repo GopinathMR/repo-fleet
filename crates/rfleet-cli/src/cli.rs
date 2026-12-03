@@ -24,8 +24,7 @@ pub enum Command {
     #[command(subcommand)]
     Template(TemplateCmd),
     /// Manage workspaces: per-task directories of symlinked or worktree repos
-    #[command(subcommand)]
-    Workspace(WorkspaceCmd),
+    Workspace(WorkspaceArgs),
     /// Generate shell completion scripts
     #[command(subcommand)]
     Completion(CompletionCmd),
@@ -98,6 +97,15 @@ pub enum TemplateCmd {
         /// Template name
         name: String,
     },
+}
+
+#[derive(Args)]
+pub struct WorkspaceArgs {
+    /// Act on this workspace in the mirror's workspace base dir instead of the current one
+    #[arg(long, value_name = "NAME")]
+    pub workspace: Option<String>,
+    #[command(subcommand)]
+    pub cmd: WorkspaceCmd,
 }
 
 #[derive(Subcommand)]
@@ -290,9 +298,13 @@ mod tests {
     fn workspace_git_keeps_hyphenated_args() {
         let cli =
             Cli::try_parse_from(["rfleet", "workspace", "git", "log", "--oneline", "-3"]).unwrap();
-        let Command::Workspace(WorkspaceCmd::Git {
-            args,
-            include_links,
+        let Command::Workspace(WorkspaceArgs {
+            workspace: None,
+            cmd:
+                WorkspaceCmd::Git {
+                    args,
+                    include_links,
+                },
         }) = cli.command
         else {
             panic!("expected workspace git");
