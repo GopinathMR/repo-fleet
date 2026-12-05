@@ -87,6 +87,9 @@ pub(crate) struct WorkspaceHeader {
     pub name: String,
     /// Absolute path of the mirror dir.
     pub manifest_dir: PathBuf,
+    /// Label for humans; never renames the folder or branches.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub display_name: Option<String>,
 }
 
 /// One `[[repo]]` entry of `workspace.toml`.

@@ -69,6 +69,7 @@ impl Mirror {
             workspace: WorkspaceHeader {
                 name: name.into(),
                 manifest_dir: self.dir().to_path_buf(),
+                display_name: None,
             },
             repo: Vec::new(),
         };
@@ -159,6 +160,21 @@ impl Workspace {
     /// Also the default worktree branch (see [`WorkspaceRepo::worktree_name`]).
     pub fn name(&self) -> &str {
         &self.file.workspace.name
+    }
+
+    /// `display_name` from `workspace.toml`, or the workspace name when unset.
+    pub fn display_name(&self) -> &str {
+        self.file
+            .workspace
+            .display_name
+            .as_deref()
+            .unwrap_or(self.name())
+    }
+
+    /// `Some` sets the display name (caller trims and rejects empty); `None` clears it.
+    pub fn set_display_name(&mut self, name: Option<&str>) -> Result<()> {
+        self.file.workspace.display_name = name.map(Into::into);
+        self.save()
     }
 
     pub fn mirror(&self) -> &Mirror {

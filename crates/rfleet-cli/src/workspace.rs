@@ -244,8 +244,25 @@ pub fn run(
                 emit(v);
             }
         }
+        WorkspaceCmd::SetDisplayName { name, .. } => {
+            let name = name.as_deref().map(str::trim);
+            if name == Some("") {
+                usage_error(json, "display name can't be empty");
+            }
+            ws.set_display_name(name)?;
+            print_display_name(&ws, json);
+        }
+        WorkspaceCmd::GetDisplayName => print_display_name(&ws, json),
     }
     Ok(ExitCode::SUCCESS)
+}
+
+fn print_display_name(ws: &Workspace, json: bool) {
+    if json {
+        emit(json!({ "workspace-display-name": ws.display_name() }));
+    } else {
+        println!("{}", ws.display_name());
+    }
 }
 
 /// A refusal over unfinished work, with the repos that caused it, so a JSON error can list

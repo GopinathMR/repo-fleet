@@ -790,3 +790,94 @@ fn print_paths_and_names() {
         assert!(e.contains(msg), "{args:?}: {e}");
     }
 }
+
+#[test]
+fn workspace_display_name() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", m]).status.success());
+    for name in ["one", "two"] {
+        assert!(rfleet(&mirror, &["workspace", "init", name])
+            .status
+            .success());
+    }
+    let one = root.join("dev-sandbox/workspaces/one");
+    let two = root.join("dev-sandbox/workspaces/two");
+    let toml = one.join(".rfleet/workspace.toml");
+    let before = fs::read_to_string(&toml).unwrap();
+    let get = |cwd: &Path| stdout(&rfleet(cwd, &["workspace", "get-display-name"]));
+
+    // Unset → workspace name, in both modes.
+    assert_eq!(get(&one), "one");
+    let j = rfleet(&one, &["workspace", "get-display-name", "--json"]);
+    assert_eq!(json_out(&j), json!({"workspace-display-name": "one"}));
+
+    // Set trims, prints the result, replaces on re-run.
+    let set = rfleet(&one, &["workspace", "set-display-name", "  Sol → rfleet "]);
+    assert!(set.status.success(), "{}", stderr(&set));
+    assert_eq!(stdout(&set), "Sol → rfleet");
+    let set = rfleet(
+        &one,
+        &["--json", "workspace", "set-display-name", "Login fix"],
+    );
+    assert_eq!(
+        json_out(&set),
+        json!({"workspace-display-name": "Login fix"})
+    );
+    assert_eq!(get(&one), "Login fix");
+    assert!(fs::read_to_string(&toml)
+        .unwrap()
+        .contains("display_name = \"Login fix\""));
+    assert!(one.is_dir());
+
+    // --workspace wins over the cwd, and works from outside any workspace.
+    let other = rfleet(
+        &one,
+        &["workspace", "--workspace=two", "set-display-name", "Two"],
+    );
+    assert!(other.status.success(), "{}", stderr(&other));
+    assert_eq!(get(&two), "Two");
+    assert_eq!(get(&one), "Login fix");
+    let named = rfleet_env(
+        &away,
+        m,
+        &["workspace", "--workspace=one", "get-display-name"],
+    );
+    assert_eq!(stdout(&named), "Login fix");
+
+    // Bad input is a usage error and leaves the file alone.
+    let with_name = fs::read_to_string(&toml).unwrap();
+    for args in [
+        &["workspace", "set-display-name", "   "][..],
+        &["workspace", "set-display-name"],
+        &["workspace", "set-display-name", "x", "--clear"],
+    ] {
+        let bad = rfleet(&one, args);
+        assert_eq!(bad.status.code(), Some(2), "{args:?}");
+        assert_eq!(fs::read_to_string(&toml).unwrap(), with_name);
+    }
+    let bad = rfleet(&one, &["--json", "workspace", "set-display-name", ""]);
+    assert_eq!(bad.status.code(), Some(2));
+    assert_eq!(
+        json_err(&bad),
+        json!({"error": "display name can't be empty"})
+    );
+
+    // --clear falls back to the workspace name; clearing again is a no-op.
+    for _ in 0..2 {
+        let clear = rfleet(&one, &["workspace", "set-display-name", "--clear"]);
+        assert!(clear.status.success(), "{}", stderr(&clear));
+        assert_eq!(stdout(&clear), "one");
+        assert_eq!(fs::read_to_string(&toml).unwrap(), before);
+    }
+
+    // No workspace → the usual error.
+    let none = rfleet(&away, &["workspace", "get-display-name"]);
+    assert_eq!(none.status.code(), Some(1));
+    assert!(stderr(&none).contains("pass --workspace <name> to pick one"));
+}
