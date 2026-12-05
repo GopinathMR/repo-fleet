@@ -463,7 +463,7 @@ fn json_for_read_only_commands() {
         (
             &mirror,
             &["--json", "mirror", "workspaces"],
-            json!([{"name": "w", "dir": ws}]),
+            json!([{"name": "w", "dir": ws, "display_name": "w"}]),
         ),
         (
             &mirror,
@@ -849,6 +849,14 @@ fn workspace_display_name() {
         &["workspace", "--workspace=one", "get-display-name"],
     );
     assert_eq!(stdout(&named), "Login fix");
+    let listed = rfleet(&mirror, &["mirror", "workspaces", "--json"]);
+    assert_eq!(
+        json_out(&listed),
+        json!([
+            {"name": "one", "dir": one, "display_name": "Login fix"},
+            {"name": "two", "dir": two, "display_name": "Two"},
+        ])
+    );
 
     // Bad input is a usage error and leaves the file alone.
     let with_name = fs::read_to_string(&toml).unwrap();
