@@ -207,7 +207,7 @@ fn git_runs_in_every_clone_and_keeps_going() {
     let mut seen = vec![];
     let args = ["pull", "-q", "origin", "main"].map(String::from);
     let report = mirror
-        .git(None, &args, |r| seen.push(r.to_string()))
+        .git(None, &args, false, |r| seen.push(r.to_string()))
         .unwrap();
     assert_eq!(seen, ["api", "web"]);
     assert_eq!((report.ok.len(), report.failed.len()), (2, 0));
@@ -216,7 +216,7 @@ fn git_runs_in_every_clone_and_keeps_going() {
     // A branch that exists only in web: api fails, web still runs.
     git(&fx.mirror_dir().join("web"), &["branch", "only-web"]);
     let args = ["rev-parse", "--verify", "-q", "only-web"].map(String::from);
-    let report = mirror.git(None, &args, |_| {}).unwrap();
+    let report = mirror.git(None, &args, false, |_| {}).unwrap();
     assert_eq!(
         (report.ok, report.failed),
         (vec!["web".into()], vec!["api".into()])
@@ -234,13 +234,35 @@ fn git_with_repo_runs_only_in_that_clone() {
     let mut seen = vec![];
     let args = ["status", "-s"].map(String::from);
     let report = mirror
-        .git(Some("web"), &args, |r| seen.push(r.to_string()))
+        .git(Some("web"), &args, false, |r| seen.push(r.to_string()))
         .unwrap();
     assert_eq!(seen, ["web"]);
     assert_eq!(report.ok, ["web"]);
 
     assert!(matches!(
-        mirror.git(Some("ghost"), &args, |_| {}),
+        mirror.git(Some("ghost"), &args, false, |_| {}),
         Err(rfleet::Error::UnknownRepo(_))
     ));
+}
+
+#[test]
+fn git_capture_keeps_each_repos_output() {
+    let fx = Fixture::new();
+    let (api, web) = (fx.remote("api"), fx.remote("web"));
+    let mut mirror = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    mirror.add_repo(&api).unwrap();
+    mirror.add_repo(&web).unwrap();
+    git(&fx.mirror_dir().join("web"), &["branch", "only-web"]);
+
+    let args = ["show-ref", "--verify", "refs/heads/only-web"].map(String::from);
+    let report = mirror.git(None, &args, true, |_| {}).unwrap();
+    let [api, web] = &report.runs[..] else {
+        panic!("{:?}", report.runs)
+    };
+    assert_eq!((api.repo.as_str(), web.repo.as_str()), ("api", "web"));
+    assert_ne!(api.exit_code, Some(0));
+    assert!(api.stdout.is_empty() && api.stderr.contains("not a valid ref"));
+    assert_eq!(web.exit_code, Some(0));
+    assert!(web.stdout.ends_with(" refs/heads/only-web\n") && web.stderr.is_empty());
+    assert_eq!(report.failed, ["api"]);
 }

@@ -43,6 +43,19 @@ pub struct GitReport {
     pub ok: Vec<String>,
     pub failed: Vec<String>,
     pub skipped_links: Vec<String>,
+    /// One per repo git ran in, in order.
+    pub runs: Vec<GitRun>,
+}
+
+/// One repo's git run.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRun {
+    pub repo: String,
+    /// `None` when git was killed by a signal.
+    pub exit_code: Option<i32>,
+    /// Empty unless output was captured.
+    pub stdout: String,
+    pub stderr: String,
 }
 
 impl Mirror {
@@ -90,6 +103,25 @@ impl Mirror {
             return Err(e);
         }
         Ok(Init::Created(ws))
+    }
+
+    /// Every workspace under `workspace_base_dir`, sorted by name. A missing base dir is
+    /// empty; a subdir without `.rfleet/workspace.toml` is skipped; an unreadable one fails.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        let entries = match fs::read_dir(self.workspace_base_dir()) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e.into()),
+        };
+        let mut found = vec![];
+        for entry in entries {
+            let dir = entry?.path();
+            if workspace_path(&dir).is_file() {
+                found.push(Workspace::load(dir, self.clone())?);
+            }
+        }
+        found.sort_by(|a, b| a.name().cmp(b.name()));
+        Ok(found)
     }
 
     /// Open an existing workspace by name.
@@ -290,25 +322,29 @@ impl Workspace {
     }
 
     /// Run `git {args}` in each worktree repo (and symlinked ones with `include_links`),
-    /// streaming git's output. `before` is called with each repo name first. Keeps going
-    /// after failures.
+    /// streaming git's output, or keeping it per repo with `capture`. `before` is called with
+    /// each repo name first. Keeps going after failures.
     pub fn git<F: FnMut(&str)>(
         &self,
         args: &[String],
         include_links: bool,
+        capture: bool,
         before: F,
     ) -> Result<GitReport> {
-        let mut report = GitReport::default();
+        let mut skipped_links = vec![];
         let mut dirs = vec![];
         for repo in &self.file.repo {
             if repo.kind == RepoKind::Symlink && !include_links {
-                report.skipped_links.push(repo.name.clone());
+                skipped_links.push(repo.name.clone());
             } else {
                 dirs.push((repo.name.clone(), self.repo_path(&repo.name)));
             }
         }
-        (report.ok, report.failed) = git::each(dirs, args, before)?;
-        Ok(report)
+        let report = git::each(dirs, args, capture, before)?;
+        Ok(GitReport {
+            skipped_links,
+            ..report
+        })
     }
 
     pub(crate) fn link(&self, name: &str) -> Result<()> {

@@ -6,14 +6,14 @@ descriptions in the argument tables are the same help strings that `rfleet --hel
 falls out of sync with them.
 
 ```
-rfleet [--verbose[=true|false]] <command> <subcommand> [args]
+rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
 ```
 
 - [Concepts](#concepts)
 - [Global options](#global-options)
 - [Output and exit codes](#output-and-exit-codes)
 - [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls), [git](#rfleet-mirror-git),
-  [set-ws-template](#rfleet-mirror-set-ws-template)
+  [workspaces](#rfleet-mirror-workspaces), [set-ws-template](#rfleet-mirror-set-ws-template)
 - [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
   [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
 - [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
@@ -68,6 +68,7 @@ and without `/` or `\`.
 | Option | Description |
 |--------|-------------|
 | `--verbose[=<VERBOSE>]` | Print each git command to stderr before running it |
+| `--json` | Print the result as JSON on stdout, and errors as JSON on stderr |
 
 Accepted anywhere on the command line. Write it bare (`--verbose`) or with `=`
 (`--verbose=true`, `--verbose=false`). A space-separated value isn't accepted, so
@@ -85,6 +86,49 @@ and errors are prefixed `rfleet:`. Scripts and agents can read stdout without fi
 | `0` | Success |
 | `1` | Error or refusal: not in a mirror or workspace, unknown name, a guard refused without `--force`, a git command failed, `rm-repo --dry-run` on a repo that isn't removable, `reset` skipped a repo, or `workspace git` failed in a repo |
 | `2` | Usage error: unknown command or option, missing argument |
+
+### JSON output
+
+With `--json` (accepted anywhere on the command line), stdout is exactly one line of JSON: the
+command's result. Progress and notices still go to stderr as text, and exit codes don't change.
+A command that fails prints nothing on stdout and one JSON object on stderr:
+`{"error": "<message>"}`, the same message text mode prints after `rfleet: `. A usage error
+with `--json` uses the same shape and exits `2`. Statuses are the same kebab-case words text
+mode prints, and paths are absolute.
+
+| Command | stdout with `--json` |
+|---------|----------------------|
+| `mirror ls` | `[{"name"}]`; with `-l`: `[{"name", "origin", "status", "error"?}]` (`error` only on `fetch-failed`) |
+| `mirror workspaces` | `[{"name", "dir"}]` |
+| `template ls` | `[{"name"}]` |
+| `template describe` | `{"name", "repos": [name]}` |
+| `workspace ls` | `[{"name", "type"}]`; with `-l` each entry adds `"status"` |
+| `workspace status-repo` | `{"repo", "status"}` |
+| `mirror init` | `{"manifest", "created", "added": [name], "skipped": [dir]}` |
+| `mirror add-repo` | `{"repo", "result": "cloned" \| "refreshed"}` |
+| `mirror set-ws-template` | `{"repo"}` |
+| `template init` | `{"name", "created"}` |
+| `template add-repo` | `{"template", "repo"}` |
+| `workspace init` | `{"name", "dir", "created"}` |
+| `workspace add-repo`, `workspace edit` | `{"repo", "result": "linked" \| "worktree" \| "already-present", "branch"?}` (`branch` only for `worktree`) |
+| `workspace apply-template` | `[ same as add-repo ]` |
+| `workspace rm-repo` | `{"repo", "removed": true, "kept_branch"?}`; with `--dry-run`: `{"repo", "status", "removable"}` |
+| `workspace reset-repo` | `{"repo", "result": "branch-deleted" \| "branch-kept" \| "unchanged", "branch"}` |
+| `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
+| `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
+| `mirror git`, `workspace git` | `[{"repo", "exit_code", "stdout", "stderr"}]`, one per repo git ran in |
+
+`mirror git` and `workspace git` with `--json` capture each repo's output instead of streaming
+it, print no `== repo ==` banners, and close git's stdin, so a git command that prompts fails
+instead of waiting. `exit_code` is `null` if git was killed by a signal. If git failed in any
+repo, the full array is still printed and the exit code is `1`. `completion` and `hook` have
+fixed output formats and refuse `--json` with an error (exit `1`).
+
+`blocked` is `{"name", "status", "uncommitted": [line], "unmerged": [line]}`: the
+`git status --porcelain` and unmerged `git log --oneline` lines that a `--force` would lose.
+When `rm-repo`, `reset-repo` or `rm` refuse without `--force`, the error object adds
+`"repos": [blocked]`. A partial result, such as `reset` skipping a repo or `mirror ls -l` with a
+failed fetch, still prints its JSON on stdout and exits `1`.
 
 ## mirror
 
@@ -170,6 +214,22 @@ rfleet mirror ls [-l]
   | `fetch-failed` | The fetch (or a later git call) failed; git's error goes to stderr as `{repo}: …` |
 
 - With any `fetch-failed` repo, the other repos are still listed and the exit code is `1`.
+
+### `rfleet mirror workspaces`
+
+List every workspace in the mirror's workspace base dir
+
+```
+rfleet mirror workspaces
+```
+
+- Each line is `{workspace}  {dir}` in aligned columns, sorted by name. `{dir}` is absolute.
+- A workspace is a folder directly under `workspace_base_dir` that holds
+  `.rfleet/workspace.toml`; its name comes from that file. Other folders are skipped.
+- Works from any folder once the mirror is found (cwd or `$RFLEET_MIRROR_DIR`), also when
+  `workspace_base_dir` is outside the mirror.
+- No workspaces (or no `workspace_base_dir` yet) prints nothing and exits `0`. An unreadable
+  `workspace.toml` is an error naming the file.
 
 ### `rfleet mirror set-ws-template`
 

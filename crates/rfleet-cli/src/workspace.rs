@@ -2,20 +2,21 @@ use std::process::ExitCode;
 
 use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
 
-use clap::CommandFactory;
+use serde_json::json;
 
-use crate::cli::{Cli, WorkspaceArgs, WorkspaceCmd};
-use crate::{cwd, mirror, print_table};
+use crate::cli::{WorkspaceArgs, WorkspaceCmd};
+use crate::{cwd, emit, mirror, print_table, usage_error};
 
-pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<ExitCode> {
+pub fn run(
+    WorkspaceArgs { workspace, cmd }: WorkspaceArgs,
+    json: bool,
+) -> anyhow::Result<ExitCode> {
     if let WorkspaceCmd::Init { name } = &cmd {
         if workspace.is_some() {
-            Cli::command()
-                .error(
-                    clap::error::ErrorKind::ArgumentConflict,
-                    "--workspace can't be used with `rfleet workspace init`",
-                )
-                .exit(); // usage error, exit 2
+            usage_error(
+                json,
+                "--workspace can't be used with `rfleet workspace init`",
+            );
         }
         let init = mirror()?.init_workspace(name)?;
         let verb = if init.created() {
@@ -23,9 +24,14 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
         } else {
             "already exists:"
         };
+        let created = init.created();
         let ws = init.into_inner();
         eprintln!("{verb} workspace {name}");
-        println!("{}", ws.dir().display());
+        if json {
+            emit(json!({ "name": name, "dir": ws.dir(), "created": created }));
+        } else {
+            println!("{}", ws.dir().display());
+        }
         return Ok(ExitCode::SUCCESS);
     }
 
@@ -41,7 +47,7 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
             worktree_name,
         } => {
             let added = ws.add_repo(&repo, mode(edit), worktree_name.as_deref())?;
-            report(&ws, &repo, added);
+            let result = report(&ws, &repo, added);
             let linked = ws
                 .repos()
                 .iter()
@@ -49,49 +55,89 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
             if edit && added == Added::AlreadyPresent && linked {
                 eprintln!("{repo}: is a symlink; use `rfleet workspace edit {repo}` to make it a worktree");
             }
+            if json {
+                emit(result);
+            }
         }
         WorkspaceCmd::Edit {
             repo,
             worktree_name,
         } => {
             let added = ws.edit(&repo, worktree_name.as_deref())?;
-            report(&ws, &repo, added);
+            let result = report(&ws, &repo, added);
+            if json {
+                emit(result);
+            }
         }
         WorkspaceCmd::ApplyTemplate { template, edit } => {
             let t = ws.mirror().template(&template)?;
-            for (repo, added) in ws.apply_template(&t, mode(edit))? {
-                report(&ws, &repo, added);
+            let results: Vec<_> = ws
+                .apply_template(&t, mode(edit))?
+                .into_iter()
+                .map(|(repo, added)| report(&ws, &repo, added))
+                .collect();
+            if json {
+                emit(results.into());
             }
         }
         WorkspaceCmd::Git {
             include_links,
             args,
         } => {
-            let r = ws.git(&args, include_links, |repo| eprintln!("== {repo} =="))?;
+            let r = ws.git(&args, include_links, json, |repo| {
+                if !json {
+                    eprintln!("== {repo} ==");
+                }
+            })?;
             if !r.skipped_links.is_empty() {
                 eprintln!(
                     "skipped symlinked repos (use --include-links): {}",
                     r.skipped_links.join(", ")
                 );
             }
+            if json {
+                emit(crate::git_runs_json(&r.runs));
+            }
             if !r.failed.is_empty() {
                 eprintln!("git failed in: {}", r.failed.join(", "));
                 return Ok(ExitCode::FAILURE);
             }
         }
-        WorkspaceCmd::StatusRepo { repo } => println!("{}", ws.repo_state(&repo)?.status),
+        WorkspaceCmd::StatusRepo { repo } => {
+            let status = ws.repo_state(&repo)?.status;
+            if json {
+                emit(json!({ "repo": repo, "status": status.as_str() }));
+            } else {
+                println!("{status}");
+            }
+        }
         WorkspaceCmd::Ls { long } => {
             let mut rows: Vec<Vec<String>> = vec![];
             if long {
                 for s in ws.repo_states()? {
-                    rows.push(vec![s.name, s.kind.as_str().into(), s.status.to_string()]);
+                    rows.push(vec![
+                        s.name,
+                        s.kind.as_str().into(),
+                        s.status.as_str().into(),
+                    ]);
                 }
             } else {
                 for r in ws.repos() {
                     rows.push(vec![r.name.clone(), r.kind.as_str().into()]);
                 }
             }
-            print_table(&rows);
+            if json {
+                let keys = ["name", "type", "status"];
+                let objects = rows.iter().map(|row| {
+                    keys.iter()
+                        .zip(row)
+                        .map(|(k, v)| (k.to_string(), json!(v)))
+                        .collect()
+                });
+                emit(objects.map(serde_json::Value::Object).collect());
+            } else {
+                print_table(&rows);
+            }
         }
         WorkspaceCmd::RmRepo {
             repo,
@@ -99,25 +145,45 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
             dry_run,
         } => {
             let state = ws.repo_state(&repo)?;
+            let removable = state.status.removable();
             if dry_run {
-                println!("{}", state.status);
-                return Ok(exit(state.status.removable()));
+                if json {
+                    emit(
+                        json!({ "repo": repo, "status": state.status.as_str(), "removable": removable }),
+                    );
+                } else {
+                    println!("{}", state.status);
+                }
+                return Ok(exit(removable));
             }
-            if force && !state.status.removable() {
+            if force && !removable {
                 warn_losses(&state);
             }
-            ws.remove_repo(&state, force_of(force))?;
+            ws.remove_repo(&state, force_of(force))
+                .map_err(|e| blocked(e, [&state]))?;
             note_kept(&state);
             eprintln!("removed {repo}");
+            if json {
+                let mut v = json!({ "repo": repo, "removed": true });
+                if state.kept_branch {
+                    v["kept_branch"] = state.branch.as_str().into();
+                }
+                emit(v);
+            }
         }
         WorkspaceCmd::ResetRepo { repo, force } => {
             let state = ws.repo_state(&repo)?;
             if force && !state.status.resettable() {
                 warn_losses(&state);
             }
-            let reset = ws.reset_repo(&state, force_of(force))?;
+            let reset = ws
+                .reset_repo(&state, force_of(force))
+                .map_err(|e| blocked(e, [&state]))?;
             if reset != Reset::Unchanged {
                 eprintln!("{repo}: {}", reset_msg(&state.branch, reset));
+            }
+            if json {
+                emit(reset_json(&state, reset));
             }
         }
         WorkspaceCmd::Reset { force } => {
@@ -129,6 +195,7 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
                     .for_each(warn_losses);
             }
             let report = ws.reset(&states, force_of(force))?;
+            let mut done = vec![];
             for state in states.iter().filter(|s| report.reset.contains(&s.name)) {
                 let reset = if report.kept.contains(&state.name) {
                     Reset::BranchKept
@@ -136,9 +203,17 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
                     Reset::BranchDeleted
                 };
                 eprintln!("{}: {}", state.name, reset_msg(&state.branch, reset));
+                done.push(reset_json(state, reset));
             }
             for (name, status) in &report.skipped {
                 eprintln!("{name}: left as worktree ({status}); pass --force to reset");
+            }
+            if json {
+                let skipped = states
+                    .iter()
+                    .filter(|s| report.skipped.iter().any(|(n, _)| *n == s.name))
+                    .map(blocked_json);
+                emit(json!({ "reset": done, "skipped": skipped.collect::<Vec<_>>() }));
             }
             return Ok(exit(report.skipped.is_empty()));
         }
@@ -151,17 +226,75 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
                     .for_each(warn_losses);
             }
             let kept: Vec<_> = states.iter().filter(|s| s.kept_branch).collect();
-            match ws.remove(&states, force_of(force))? {
+            let unremovable = states.iter().filter(|s| !s.status.removable());
+            let removed = ws
+                .remove(&states, force_of(force))
+                .map_err(|e| blocked(e, unremovable))?;
+            let mut v = json!({ "removed": true });
+            match removed {
                 RemoveWorkspace::Removed => eprintln!("removed workspace"),
-                RemoveWorkspace::LeftoverFiles(dir) => eprintln!(
-                    "removed all repos; kept {} because it holds other files",
-                    dir.display()
-                ),
+                RemoveWorkspace::LeftoverFiles(dir) => {
+                    eprintln!(
+                        "removed all repos; kept {} because it holds other files",
+                        dir.display()
+                    );
+                    v["leftover_dir"] = json!(dir);
+                }
             }
+            v["kept_branches"] = kept.iter().map(|s| s.name.as_str()).collect();
             kept.into_iter().for_each(note_kept);
+            if json {
+                emit(v);
+            }
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// A refusal over unfinished work, with the repos that caused it, so a JSON error can list
+/// them. Displays exactly as the library error.
+#[derive(Debug)]
+pub(crate) struct Blocked {
+    source: rfleet::Error,
+    pub repos: Vec<RepoState>,
+}
+
+impl std::fmt::Display for Blocked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.source.fmt(f)
+    }
+}
+
+impl std::error::Error for Blocked {}
+
+/// Wrap guard refusals as [`Blocked`]; pass any other error through.
+fn blocked<'a>(e: rfleet::Error, repos: impl IntoIterator<Item = &'a RepoState>) -> anyhow::Error {
+    match e {
+        rfleet::Error::Unmerged { .. } | rfleet::Error::Unremovable(_) => Blocked {
+            source: e,
+            repos: repos.into_iter().cloned().collect(),
+        }
+        .into(),
+        e => e.into(),
+    }
+}
+
+pub(crate) fn blocked_json(s: &RepoState) -> serde_json::Value {
+    json!({
+        "name": s.name,
+        "status": s.status.as_str(),
+        "uncommitted": s.losses.uncommitted,
+        "unmerged": s.losses.unmerged_commits,
+    })
+}
+
+fn reset_json(state: &RepoState, reset: Reset) -> serde_json::Value {
+    let result = match reset {
+        Reset::BranchDeleted => "branch-deleted",
+        Reset::BranchKept => "branch-kept",
+        Reset::Unchanged => "unchanged",
+    };
+    json!({ "repo": state.name, "result": result, "branch": state.branch })
 }
 
 fn reset_msg(branch: &str, reset: Reset) -> String {
@@ -218,13 +351,21 @@ fn mode(edit: bool) -> Mode {
     }
 }
 
-fn report(ws: &Workspace, repo: &str, added: Added) {
+/// Print what adding `repo` did to stderr; return it as JSON.
+fn report(ws: &Workspace, repo: &str, added: Added) -> serde_json::Value {
     match added {
-        Added::Linked => eprintln!("{repo}: linked (read-only)"),
+        Added::Linked => {
+            eprintln!("{repo}: linked (read-only)");
+            json!({ "repo": repo, "result": "linked" })
+        }
         Added::Worktree => {
             let branch = ws.worktree_name(repo).unwrap_or(ws.name());
-            eprintln!("{repo}: worktree on branch {branch}")
+            eprintln!("{repo}: worktree on branch {branch}");
+            json!({ "repo": repo, "result": "worktree", "branch": branch })
         }
-        Added::AlreadyPresent => eprintln!("{repo}: already in workspace, unchanged"),
+        Added::AlreadyPresent => {
+            eprintln!("{repo}: already in workspace, unchanged");
+            json!({ "repo": repo, "result": "already-present" })
+        }
     }
 }

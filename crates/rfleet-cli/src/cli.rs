@@ -12,6 +12,10 @@ pub struct Cli {
           default_missing_value = "true", default_value_t = false, action = ArgAction::Set)]
     pub verbose: bool,
 
+    /// Print the result as JSON on stdout, and errors as JSON on stderr
+    #[arg(long, global = true)]
+    pub json: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }
@@ -69,6 +73,8 @@ pub enum MirrorCmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         args: Vec<String>,
     },
+    /// List every workspace in the mirror's workspace base dir
+    Workspaces,
     /// Use a repo as the root worktree of new workspaces
     SetWsTemplate {
         /// Repo name in the mirror
