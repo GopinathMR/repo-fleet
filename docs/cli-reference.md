@@ -13,7 +13,7 @@ rfleet [--verbose[=true|false]] <command> <subcommand> [args]
 - [Global options](#global-options)
 - [Output and exit codes](#output-and-exit-codes)
 - [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls), [git](#rfleet-mirror-git),
-  [set-ws-template](#rfleet-mirror-set-ws-template)
+  [workspaces](#rfleet-mirror-workspaces), [set-ws-template](#rfleet-mirror-set-ws-template)
 - [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
   [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
 - [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
@@ -170,6 +170,22 @@ rfleet mirror ls [-l]
   | `fetch-failed` | The fetch (or a later git call) failed; git's error goes to stderr as `{repo}: …` |
 
 - With any `fetch-failed` repo, the other repos are still listed and the exit code is `1`.
+
+### `rfleet mirror workspaces`
+
+List every workspace in the mirror's workspace base dir
+
+```
+rfleet mirror workspaces
+```
+
+- Each line is `{workspace}  {dir}` in aligned columns, sorted by name. `{dir}` is absolute.
+- A workspace is a folder directly under `workspace_base_dir` that holds
+  `.rfleet/workspace.toml`; its name comes from that file. Other folders are skipped.
+- Works from any folder once the mirror is found (cwd or `$RFLEET_MIRROR_DIR`), also when
+  `workspace_base_dir` is outside the mirror.
+- No workspaces (or no `workspace_base_dir` yet) prints nothing and exits `0`. An unreadable
+  `workspace.toml` is an error naming the file.
 
 ### `rfleet mirror set-ws-template`
 

@@ -74,6 +74,14 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
                 return Ok(ExitCode::FAILURE);
             }
         }
+        MirrorCmd::Workspaces => {
+            let rows: Vec<Vec<String>> = mirror()?
+                .workspaces()?
+                .iter()
+                .map(|w| vec![w.name().into(), w.dir().display().to_string()])
+                .collect();
+            print_table(&rows);
+        }
         MirrorCmd::SetWsTemplate { repo } => {
             mirror()?.set_workspace_template(&repo)?;
             eprintln!("{repo}: new workspaces will be worktrees of this repo");

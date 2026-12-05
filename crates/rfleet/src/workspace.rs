@@ -92,6 +92,25 @@ impl Mirror {
         Ok(Init::Created(ws))
     }
 
+    /// Every workspace under `workspace_base_dir`, sorted by name. A missing base dir is
+    /// empty; a subdir without `.rfleet/workspace.toml` is skipped; an unreadable one fails.
+    pub fn workspaces(&self) -> Result<Vec<Workspace>> {
+        let entries = match fs::read_dir(self.workspace_base_dir()) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(vec![]),
+            Err(e) => return Err(e.into()),
+        };
+        let mut found = vec![];
+        for entry in entries {
+            let dir = entry?.path();
+            if workspace_path(&dir).is_file() {
+                found.push(Workspace::load(dir, self.clone())?);
+            }
+        }
+        found.sort_by(|a, b| a.name().cmp(b.name()));
+        Ok(found)
+    }
+
     /// Open an existing workspace by name.
     pub fn workspace(self, name: &str) -> Result<Workspace> {
         check_name("workspace", name)?;

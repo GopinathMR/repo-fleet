@@ -46,6 +46,7 @@ fn rfleet(cwd: &Path, args: &[&str]) -> Output {
         .args(args)
         .current_dir(cwd)
         .env("PWD", cwd)
+        .env_remove("RFLEET_MIRROR_DIR") // a developer's shell (direnv) may set it
         .output()
         .unwrap()
 }
@@ -380,4 +381,37 @@ fn hook_denies_edits_in_symlinked_repos_only() {
     // After `edit`, the same file is allowed.
     assert!(rfleet(&ws, &["workspace", "edit", "api"]).status.success());
     assert_eq!(hook(&ws.join("api/src/lib.rs")), (Some(0), String::new()));
+}
+
+#[test]
+fn mirror_workspaces_lists_from_anywhere() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", m]).status.success());
+
+    let empty = rfleet_env(&away, m, &["mirror", "workspaces"]);
+    assert!(empty.status.success(), "{}", stderr(&empty));
+    assert_eq!(stdout(&empty), "");
+
+    for name in ["two", "one"] {
+        assert!(rfleet(&mirror, &["workspace", "init", name])
+            .status
+            .success());
+    }
+    // Base dir (../dev-sandbox/workspaces) is outside the mirror.
+    let base = root.join("dev-sandbox/workspaces");
+    let ls = rfleet_env(&away, m, &["mirror", "workspaces"]);
+    assert!(ls.status.success(), "{}", stderr(&ls));
+    assert_eq!(
+        stdout(&ls),
+        format!(
+            "one  {}\ntwo  {}",
+            base.join("one").display(),
+            base.join("two").display()
+        )
+    );
 }

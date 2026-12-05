@@ -275,3 +275,28 @@ fn discover_resolves_dot_dot() {
     let found = Workspace::discover(ws.dir().join("x/../.rfleet")).unwrap();
     assert_eq!(found.dir(), ws.dir());
 }
+
+#[test]
+fn workspaces_lists_only_workspace_dirs_sorted() {
+    let fx = Fixture::new();
+    assert!(
+        mirror(&fx).workspaces().unwrap().is_empty(),
+        "missing base dir"
+    );
+
+    for name in ["zeta", "alpha"] {
+        mirror_reopen(&fx).init_workspace(name).unwrap();
+    }
+    let base = mirror_reopen(&fx).workspace_base_dir().to_path_buf();
+    fs::create_dir_all(base.join("not-a-workspace")).unwrap();
+
+    let list = mirror_reopen(&fx).workspaces().unwrap();
+    let got: Vec<_> = list.iter().map(|w| (w.name(), w.dir())).collect();
+    assert_eq!(
+        got,
+        [
+            ("alpha", base.join("alpha").as_path()),
+            ("zeta", base.join("zeta").as_path())
+        ]
+    );
+}
