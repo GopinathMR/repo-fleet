@@ -29,6 +29,9 @@ pub enum Command {
     Template(TemplateCmd),
     /// Manage workspaces: per-task directories of symlinked or worktree repos
     Workspace(WorkspaceArgs),
+    /// Print one rfleet path or name, for scripts
+    #[command(subcommand)]
+    Print(PrintCmd),
     /// Generate shell completion scripts
     #[command(subcommand)]
     Completion(CompletionCmd),
@@ -198,6 +201,26 @@ pub enum WorkspaceCmd {
         /// The git command and its arguments
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         args: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PrintCmd {
+    /// Print the absolute mirror directory path
+    MirrorPath,
+    /// Print the absolute directory that holds all workspaces
+    WorkspaceBasePath,
+    /// Print the resolved active workspace name
+    WorkspaceName {
+        /// Print this workspace's name instead of the current one's; fails if it doesn't exist
+        #[arg(long, value_name = "NAME")]
+        workspace: Option<String>,
+    },
+    /// Print the absolute workspace directory path
+    WorkspacePath {
+        /// Print this workspace's path instead of the current one's
+        #[arg(long, value_name = "NAME")]
+        workspace: Option<String>,
     },
 }
 
