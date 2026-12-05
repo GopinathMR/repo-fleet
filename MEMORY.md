@@ -15,6 +15,9 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `rfleet mirror --repo=X git …`: `--repo` lives on `MirrorArgs` (mirror level, per user), filters `Mirror::git(only, …)`; any other mirror subcommand with `--repo` → clap usage error (exit 2) in `mirror::run`.
 - Env read only in CLI (`main.rs::mirror()` → `Mirror::discover(cwd, fallback)`): library never calls `env::var` (process-global, racy in parallel tests). `RFLEET_MIRROR_DIR` is fallback after the walk. `workspace --workspace=N` = `mirror()?.workspace(N)`; init + flag → exit 2. Hooks still path-only.
 - e2e: test env vars with `.env(...)` on the child `Command` (`rfleet_env` helper), never `set_var`.
+- `--json` (fleet/cli 05, 0.3.0): JSON lives only in the CLI, built with `serde_json::json!` next to each text branch; library has no JSON. `emit` = one line on stdout; failure = `{"error"}` on stderr, stdout empty. Guard refusals (`Unmerged`/`Unremovable`) are wrapped as `workspace::Blocked` so `main` adds `repos` (losses). Partial results (reset skipped, `mirror ls -l` fetch-failed, git failure) print JSON and exit 1. Parse errors: `try_parse` + argv has `--json` → JSON, exit 2.
+- `git::each(dirs, args, capture, before)` returns `GitReport` with `runs`; capture uses `output()` with stdin null (prompts fail, never hang).
+- `Mirror::workspaces()` = subdirs of base dir with `.rfleet/workspace.toml`, sorted; missing base dir → empty; bad toml → error (lib can't warn).
 - Root worktree (template repo) = first `[[repo]]` entry with `type = "root"`; `repo_path` maps it to the
   workspace dir. Loops pick it up for free; guards (`add_repo`, `edit`, `remove_repo`, `reset_repo`)
   return `Error::RootRepo`. `remove` partitions root out and removes it last.
@@ -37,7 +40,8 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
   `Mirror::add_repo` accepts URLs as well as `owner/name` for this reason.
 - `owner/name` shorthand expands to `git@github.com:owner/name.git` (SSH, not https). Full URLs and scanned origins used verbatim; existing clone keeps its origin.
 - Test git calls pass `-c user.name … -c commit.gpgsign=false`, so the user's git config can't break them.
-- `crates/rfleet-cli/tests/e2e.rs` drives the real binary; set `PWD` alongside `current_dir`.
+- `crates/rfleet-cli/tests/e2e.rs` drives the real binary; set `PWD` alongside `current_dir`. The `rfleet()` helper must `env_remove("RFLEET_MIRROR_DIR")`: a workspace's direnv exports it and broke the "not set" tests.
+- `git rev-parse --abbrev-ref X` echoes `X` on stdout even when it fails; use `show-ref --verify` in tests that check captured stdout.
 - `cli::tests::cli_reference_doc_matches_help` fails if `docs/cli-reference.md` lacks a ``### `rfleet …` ``
   heading per leaf command or any clap help string verbatim. Document new commands in the same slice.
 - Gate: `cargo fmt --all -- --check && cargo clippy --all-targets --all-features -- -D warnings && cargo test --all`.
