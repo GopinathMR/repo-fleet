@@ -1,6 +1,7 @@
 mod cli;
 mod hook;
 mod mirror;
+mod print;
 mod template;
 mod workspace;
 
@@ -92,6 +93,7 @@ fn run(command: Command, json: bool) -> anyhow::Result<ExitCode> {
         Command::Mirror(args) => mirror::run(args, json),
         Command::Template(cmd) => template::run(cmd, json),
         Command::Workspace(cmd) => workspace::run(cmd, json),
+        Command::Print(cmd) => print::run(cmd, json),
         Command::Hook(HookCmd::PreToolUse) => Ok(hook::run(hook::pre_tool_use)),
         Command::Hook(HookCmd::SessionStart) => Ok(hook::run(hook::session_start)),
         Command::Completion(CompletionCmd::Zsh) => {
@@ -127,6 +129,14 @@ pub(crate) fn mirror() -> anyhow::Result<rfleet::Mirror> {
         cwd()?,
         fallback.as_deref().map(Path::new),
     )?)
+}
+
+/// The workspace named `name`, else the one containing the cwd.
+pub(crate) fn workspace(name: Option<String>) -> anyhow::Result<rfleet::Workspace> {
+    Ok(match name {
+        Some(name) => mirror()?.workspace(&name)?,
+        None => rfleet::Workspace::discover(cwd()?)?,
+    })
 }
 
 /// Left-aligned columns padded to the widest cell.

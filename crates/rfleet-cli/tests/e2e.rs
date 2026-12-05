@@ -675,3 +675,118 @@ fn json_git_captures_per_repo_and_rejects_completion() {
         );
     }
 }
+
+#[test]
+fn print_paths_and_names() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let url = remote(root, "api");
+    let mirror = root.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = root.join("away");
+    fs::create_dir_all(&away).unwrap();
+    assert!(rfleet(root, &["mirror", "init", m]).status.success());
+    assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+        .status
+        .success());
+    let base = root.join("dev-sandbox/workspaces");
+    let ws = base.join("w");
+    let base_s = base.display().to_string();
+    let ws_s = ws.display().to_string();
+
+    // Base path prints before the base dir exists.
+    let early = rfleet(&mirror, &["print", "workspace-base-path"]);
+    assert_eq!(stdout(&early), base_s, "{}", stderr(&early));
+
+    assert!(rfleet(&mirror, &["workspace", "init", "w"])
+        .status
+        .success());
+    assert!(rfleet(&ws, &["workspace", "add-repo", "api"])
+        .status
+        .success());
+    let in_link = ws.join("api"); // symlinked repo: $PWD keeps the workspace path
+
+    for cwd in [&mirror, &ws, &in_link] {
+        assert_eq!(stdout(&rfleet(cwd, &["print", "mirror-path"])), m);
+        assert_eq!(
+            stdout(&rfleet(cwd, &["print", "workspace-base-path"])),
+            base_s
+        );
+    }
+    assert_eq!(stdout(&rfleet_env(&away, m, &["print", "mirror-path"])), m);
+    for cwd in [&ws, &in_link] {
+        assert_eq!(stdout(&rfleet(cwd, &["print", "workspace-name"])), "w");
+        assert_eq!(stdout(&rfleet(cwd, &["print", "workspace-path"])), ws_s);
+    }
+    let named = rfleet_env(&away, m, &["print", "workspace-path", "--workspace", "w"]);
+    assert_eq!(stdout(&named), ws_s, "{}", stderr(&named));
+    let named = rfleet_env(&away, m, &["print", "workspace-name", "--workspace=w"]);
+    assert_eq!(stdout(&named), "w");
+
+    let cases: [(&[&str], serde_json::Value); 4] = [
+        (
+            &["print", "mirror-path", "--json"],
+            json!({"mirror-path": m}),
+        ),
+        (
+            &["--json", "print", "workspace-base-path"],
+            json!({"workspace-base-path": base_s}),
+        ),
+        (
+            &["print", "workspace-name", "--json"],
+            json!({"workspace-name": "w"}),
+        ),
+        (
+            &["print", "workspace-path", "--json"],
+            json!({"workspace-path": ws_s}),
+        ),
+    ];
+    for (args, want) in cases {
+        let o = rfleet(&ws, args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        assert_eq!(json_out(&o), want, "{args:?}");
+    }
+
+    // Failures: text and JSON, empty stdout, exit 1.
+    let fails: [(&[&str], bool, &str); 4] = [
+        (
+            &["print", "mirror-path"],
+            false,
+            "$RFLEET_MIRROR_DIR is not set",
+        ),
+        (
+            &["print", "workspace-base-path"],
+            false,
+            "$RFLEET_MIRROR_DIR is not set",
+        ),
+        (
+            &["print", "workspace-name"],
+            false,
+            "pass --workspace <name> to pick one",
+        ),
+        (
+            &["print", "workspace-path", "--workspace=nope"],
+            true,
+            "workspace nope not found",
+        ),
+    ];
+    for (args, env, msg) in fails {
+        let run = |extra: &[&str]| {
+            let all: Vec<&str> = args.iter().chain(extra).copied().collect();
+            if env {
+                rfleet_env(&away, m, &all)
+            } else {
+                rfleet(&away, &all)
+            }
+        };
+        let text = run(&[]);
+        assert_eq!(text.status.code(), Some(1), "{args:?}");
+        assert!(text.stdout.is_empty(), "{args:?}");
+        assert!(stderr(&text).contains(msg), "{args:?}: {}", stderr(&text));
+        let j = run(&["--json"]);
+        assert_eq!(j.status.code(), Some(1), "{args:?}");
+        let e = json_err(&j)["error"].as_str().unwrap().to_string();
+        assert!(e.contains(msg), "{args:?}: {e}");
+    }
+}

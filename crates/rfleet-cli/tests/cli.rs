@@ -32,9 +32,19 @@ fn completion_zsh_prints_script_with_every_workspace_subcommand() {
         "reset",
         "rm",
         "git",
+        "print",
+        "mirror-path",
+        "workspace-base-path",
+        "workspace-name",
+        "workspace-path",
     ] {
         assert!(script.contains(&format!("'{sub}:")), "missing {sub}");
     }
+    // --workspace on print workspace-name and workspace-path
+    assert_eq!(
+        script.matches("'--workspace=[Print this workspace").count(),
+        2
+    );
 }
 
 #[test]

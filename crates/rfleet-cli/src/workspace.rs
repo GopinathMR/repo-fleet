@@ -5,7 +5,7 @@ use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Wo
 use serde_json::json;
 
 use crate::cli::{WorkspaceArgs, WorkspaceCmd};
-use crate::{cwd, emit, mirror, print_table, usage_error};
+use crate::{emit, mirror, print_table, usage_error};
 
 pub fn run(
     WorkspaceArgs { workspace, cmd }: WorkspaceArgs,
@@ -35,10 +35,7 @@ pub fn run(
         return Ok(ExitCode::SUCCESS);
     }
 
-    let mut ws = match workspace {
-        Some(name) => mirror()?.workspace(&name)?,
-        None => Workspace::discover(cwd()?)?,
-    };
+    let mut ws = crate::workspace(workspace)?;
     match cmd {
         WorkspaceCmd::Init { .. } => unreachable!("handled above"),
         WorkspaceCmd::AddRepo {

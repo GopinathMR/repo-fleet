@@ -21,6 +21,9 @@ rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
   [status-repo](#rfleet-workspace-status-repo), [ls](#rfleet-workspace-ls),
   [rm-repo](#rfleet-workspace-rm-repo), [reset-repo](#rfleet-workspace-reset-repo),
   [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git)
+- [print](#print): [mirror-path](#rfleet-print-mirror-path),
+  [workspace-base-path](#rfleet-print-workspace-base-path),
+  [workspace-name](#rfleet-print-workspace-name), [workspace-path](#rfleet-print-workspace-path)
 - [completion](#completion): [zsh](#rfleet-completion-zsh)
 - [hook](#hook): [pre-tool-use](#rfleet-hook-pre-tool-use), [session-start](#rfleet-hook-session-start)
 - [Files](#files)
@@ -117,6 +120,7 @@ mode prints, and paths are absolute.
 | `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
 | `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
 | `mirror git`, `workspace git` | `[{"repo", "exit_code", "stdout", "stderr"}]`, one per repo git ran in |
+| `print <subcommand>` | `{"<subcommand>": value}`, e.g. `{"mirror-path": "/abs/dir"}`. The key is the kebab-case subcommand name. |
 
 `mirror git` and `workspace git` with `--json` capture each repo's output instead of streaming
 it, print no `== repo ==` banners, and close git's stdin, so a git command that prompts fails
@@ -638,6 +642,57 @@ rfleet workspace git [--include-links] <ARGS>...
   shared mirror clone that every workspace sees.
 - The root repo, if any, counts as a worktree and runs first.
 - Keeps going after a failure, then prints `git failed in: {repos}` and exits `1`.
+
+## print
+
+Print one rfleet path or name, for scripts
+
+Each prints one value and a newline on stdout, nothing else, so
+`cd "$(rfleet print workspace-path)"` works. The mirror is found as for every other command
+(cwd, a workspace's `manifest_dir`, then `$RFLEET_MIRROR_DIR`); the workspace is the one the cwd
+is in, or `--workspace <NAME>`. Paths are absolute and match what `mirror workspaces` shows.
+
+### `rfleet print mirror-path`
+
+Print the absolute mirror directory path
+
+```
+rfleet print mirror-path
+```
+
+### `rfleet print workspace-base-path`
+
+Print the absolute directory that holds all workspaces
+
+```
+rfleet print workspace-base-path
+```
+
+Prints the path even if the directory doesn't exist yet.
+
+### `rfleet print workspace-name`
+
+Print the resolved active workspace name
+
+```
+rfleet print workspace-name [--workspace <NAME>]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <NAME>` | Print this workspace's name instead of the current one's; fails if it doesn't exist |
+
+### `rfleet print workspace-path`
+
+Print the absolute workspace directory path
+
+```
+rfleet print workspace-path [--workspace <NAME>]
+```
+
+| Option | Description |
+|--------|-------------|
+| `--workspace <NAME>` | Print this workspace's path instead of the current one's |
 
 ## completion
 
