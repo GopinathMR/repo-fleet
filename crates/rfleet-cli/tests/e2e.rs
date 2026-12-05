@@ -618,3 +618,60 @@ fn json_for_mutating_commands_and_refusals() {
     assert_eq!(rm["removed"], true);
     assert_eq!(rm["kept_branches"], json!([]));
 }
+
+#[test]
+fn json_git_captures_per_repo_and_rejects_completion() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for name in ["api", "web"] {
+        let url = remote(root, name);
+        assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+            .status
+            .success());
+    }
+
+    let ok = rfleet(
+        &mirror,
+        &[
+            "mirror",
+            "git",
+            "--json",
+            "rev-parse",
+            "--abbrev-ref",
+            "HEAD",
+        ],
+    );
+    assert!(ok.status.success(), "{}", stderr(&ok));
+    assert!(!stderr(&ok).contains("=="), "no banners: {}", stderr(&ok));
+    let runs = json_out(&ok);
+    assert_eq!(
+        runs,
+        serde_json::json!([
+            {"repo": "api", "exit_code": 0, "stdout": "main\n", "stderr": ""},
+            {"repo": "web", "exit_code": 0, "stdout": "main\n", "stderr": ""},
+        ])
+    );
+
+    let bad = rfleet(&mirror, &["mirror", "git", "--json", "no-such-command"]);
+    assert_eq!(bad.status.code(), Some(1));
+    let runs = json_out(&bad);
+    assert_eq!(runs.as_array().unwrap().len(), 2, "full array on failure");
+    assert!(runs[0]["exit_code"] != 0);
+
+    for args in [
+        &["completion", "zsh", "--json"][..],
+        &["hook", "session-start", "--json"],
+    ] {
+        let o = rfleet(&mirror, args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        let msg = json_err(&o)["error"].as_str().unwrap().to_string();
+        assert!(
+            msg.starts_with("--json is not supported by rfleet "),
+            "{msg}"
+        );
+    }
+}

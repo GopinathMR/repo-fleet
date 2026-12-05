@@ -143,7 +143,7 @@ other files in the workspace directory, it keeps the directory.
 
 ```
 rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [-l]
-                  [--repo <repo>] git <args>... | set-ws-template <repo>
+                  [--repo <repo>] git <args>... | workspaces | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
 rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
                   edit <repo> [--worktree-name n]
@@ -154,6 +154,9 @@ rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
 rfleet completion zsh
 rfleet hook pre-tool-use | session-start   # for the Claude Code plugin; event JSON on stdin
 ```
+
+Add `--json` to any mirror, template or workspace command to get its result as one line of
+JSON on stdout, and errors as JSON on stderr, for scripts and other tools.
 
 Every command, option, output line and file format is described in
 [docs/cli-reference.md](docs/cli-reference.md).

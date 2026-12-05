@@ -116,6 +116,13 @@ mode prints, and paths are absolute.
 | `workspace reset-repo` | `{"repo", "result": "branch-deleted" \| "branch-kept" \| "unchanged", "branch"}` |
 | `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
 | `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
+| `mirror git`, `workspace git` | `[{"repo", "exit_code", "stdout", "stderr"}]`, one per repo git ran in |
+
+`mirror git` and `workspace git` with `--json` capture each repo's output instead of streaming
+it, print no `== repo ==` banners, and close git's stdin, so a git command that prompts fails
+instead of waiting. `exit_code` is `null` if git was killed by a signal. If git failed in any
+repo, the full array is still printed and the exit code is `1`. `completion` and `hook` have
+fixed output formats and refuse `--json` with an error (exit `1`).
 
 `blocked` is `{"name", "status", "uncommitted": [line], "unmerged": [line]}`: the
 `git status --porcelain` and unmerged `git log --oneline` lines that a `--force` would lose.

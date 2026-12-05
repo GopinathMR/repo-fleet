@@ -126,7 +126,14 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
         }
         MirrorCmd::Git { args } => {
             let mirror = mirror()?;
-            let report = mirror.git(repo.as_deref(), &args, |repo| eprintln!("== {repo} =="))?;
+            let report = mirror.git(repo.as_deref(), &args, json, |repo| {
+                if !json {
+                    eprintln!("== {repo} ==");
+                }
+            })?;
+            if json {
+                emit(crate::git_runs_json(&report.runs));
+            }
             if !report.failed.is_empty() {
                 eprintln!("git failed in: {}", report.failed.join(", "));
                 return Ok(ExitCode::FAILURE);

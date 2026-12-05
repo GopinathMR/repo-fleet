@@ -104,7 +104,8 @@ fn root_gets_a_status_and_runs_git_first() {
 
     let mut seen = vec![];
     let args = ["status", "-s"].map(String::from);
-    ws.git(&args, false, |r| seen.push(r.to_string())).unwrap();
+    ws.git(&args, false, false, |r| seen.push(r.to_string()))
+        .unwrap();
     assert_eq!(seen, ["ws-root", "api"]);
 }
 

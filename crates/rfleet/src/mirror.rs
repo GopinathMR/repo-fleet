@@ -172,6 +172,7 @@ impl Mirror {
         &self,
         only: Option<&str>,
         args: &[String],
+        capture: bool,
         before: F,
     ) -> Result<GitReport> {
         if let Some(name) = only {
@@ -183,12 +184,7 @@ impl Mirror {
             .iter()
             .filter(|r| only.is_none_or(|n| n == r.name))
             .map(|r| (r.name.clone(), self.repo_dir(&r.name)));
-        let (ok, failed) = git::each(dirs, args, before)?;
-        Ok(GitReport {
-            ok,
-            failed,
-            skipped_links: vec![],
-        })
+        git::each(dirs, args, capture, before)
     }
 
     /// Make `name` the workspace template repo: new workspaces become a worktree of it.

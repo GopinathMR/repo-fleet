@@ -56,6 +56,19 @@ fn json_error(msg: &str) {
     eprintln!("{}", serde_json::json!({ "error": msg }));
 }
 
+/// `mirror git` / `workspace git` runs: `[{"repo", "exit_code", "stdout", "stderr"}]`.
+pub(crate) fn git_runs_json(runs: &[rfleet::GitRun]) -> serde_json::Value {
+    let runs = runs.iter().map(|r| {
+        serde_json::json!({
+            "repo": r.repo,
+            "exit_code": r.exit_code,
+            "stdout": r.stdout,
+            "stderr": r.stderr,
+        })
+    });
+    runs.collect()
+}
+
 /// A usage error found after parsing (exit 2), in clap's format or as JSON.
 pub(crate) fn usage_error(json: bool, msg: &str) -> ! {
     if json {
@@ -68,6 +81,13 @@ pub(crate) fn usage_error(json: bool, msg: &str) -> ! {
 }
 
 fn run(command: Command, json: bool) -> anyhow::Result<ExitCode> {
+    match &command {
+        Command::Completion(_) if json => {
+            anyhow::bail!("--json is not supported by rfleet completion")
+        }
+        Command::Hook(_) if json => anyhow::bail!("--json is not supported by rfleet hook"),
+        _ => {}
+    }
     match command {
         Command::Mirror(args) => mirror::run(args, json),
         Command::Template(cmd) => template::run(cmd, json),

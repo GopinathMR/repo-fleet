@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use crate::{Error, Result};
+use crate::{Error, GitReport, GitRun, Result};
 
 /// `git -C {dir} {args}`, logged at debug level under the `rfleet::git` target.
 pub(crate) fn command(dir: &Path, args: &[&str]) -> Command {
@@ -48,23 +48,43 @@ pub(crate) fn path_arg(path: &Path) -> Result<&str> {
     })
 }
 
-/// Run `git {args}` in each `(name, dir)`, streaming git's output and stdin. `before` is
-/// called with each name first. Keeps going after a failure. Returns `(ok, failed)` names.
+/// Run `git {args}` in each `(name, dir)`. `before` is called with each name first. Keeps
+/// going after a failure. Streaming passes git's stdin and output through; `capture` instead
+/// closes stdin (a prompt fails, never hangs) and keeps each repo's output in its [`GitRun`].
 pub(crate) fn each<F: FnMut(&str)>(
     dirs: impl IntoIterator<Item = (String, PathBuf)>,
     args: &[String],
+    capture: bool,
     mut before: F,
-) -> Result<(Vec<String>, Vec<String>)> {
+) -> Result<GitReport> {
     let args: Vec<&str> = args.iter().map(String::as_str).collect();
-    let (mut ok, mut failed) = (vec![], vec![]);
-    for (name, dir) in dirs {
-        before(&name);
-        let status = command(&dir, &args).stdin(Stdio::inherit()).status()?;
-        if status.success() {
-            ok.push(name);
+    let mut report = GitReport::default();
+    for (repo, dir) in dirs {
+        before(&repo);
+        let mut cmd = command(&dir, &args);
+        let run = if capture {
+            let out = cmd.output()?;
+            GitRun {
+                exit_code: out.status.code(),
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                repo,
+            }
         } else {
-            failed.push(name);
+            let status = cmd.stdin(Stdio::inherit()).status()?;
+            GitRun {
+                exit_code: status.code(),
+                stdout: String::new(),
+                stderr: String::new(),
+                repo,
+            }
+        };
+        if run.exit_code == Some(0) {
+            report.ok.push(run.repo.clone());
+        } else {
+            report.failed.push(run.repo.clone());
         }
+        report.runs.push(run);
     }
-    Ok((ok, failed))
+    Ok(report)
 }

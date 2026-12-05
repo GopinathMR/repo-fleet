@@ -223,7 +223,7 @@ fn git_runs_in_worktrees_and_optionally_links() {
 
     let mut seen = Vec::new();
     let r = ws
-        .git(&args(&["status", "-s"]), false, |n| {
+        .git(&args(&["status", "-s"]), false, false, |n| {
             seen.push(n.to_string())
         })
         .unwrap();
@@ -236,10 +236,14 @@ fn git_runs_in_worktrees_and_optionally_links() {
         )
     );
 
-    let r = ws.git(&args(&["status", "-s"]), true, |_| {}).unwrap();
+    let r = ws
+        .git(&args(&["status", "-s"]), true, false, |_| {})
+        .unwrap();
     assert_eq!(r.ok, ["api", "web"]);
 
-    let r = ws.git(&args(&["no-such-command"]), true, |_| {}).unwrap();
+    let r = ws
+        .git(&args(&["no-such-command"]), true, false, |_| {})
+        .unwrap();
     assert_eq!(r.failed, ["api", "web"]);
 }
 

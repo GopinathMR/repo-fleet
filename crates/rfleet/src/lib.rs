@@ -32,4 +32,4 @@ pub use mirror_status::{origin_short, MirrorStatus};
 pub use status::Status;
 pub use teardown::{Force, Losses, RemoveWorkspace, RepoState, Reset, ResetReport};
 pub use template::Template;
-pub use workspace::{Added, GitReport, Mode, Workspace};
+pub use workspace::{Added, GitReport, GitRun, Mode, Workspace};

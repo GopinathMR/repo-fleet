@@ -84,12 +84,19 @@ pub fn run(
             include_links,
             args,
         } => {
-            let r = ws.git(&args, include_links, |repo| eprintln!("== {repo} =="))?;
+            let r = ws.git(&args, include_links, json, |repo| {
+                if !json {
+                    eprintln!("== {repo} ==");
+                }
+            })?;
             if !r.skipped_links.is_empty() {
                 eprintln!(
                     "skipped symlinked repos (use --include-links): {}",
                     r.skipped_links.join(", ")
                 );
+            }
+            if json {
+                emit(crate::git_runs_json(&r.runs));
             }
             if !r.failed.is_empty() {
                 eprintln!("git failed in: {}", r.failed.join(", "));
