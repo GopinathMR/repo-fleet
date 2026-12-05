@@ -533,3 +533,88 @@ fn json_errors_go_to_stderr() {
     let text = rfleet(&mirror, &["workspace", "--workspace=nope", "ls"]);
     assert_eq!(stderr(&text).trim(), "rfleet: workspace nope not found");
 }
+
+#[test]
+fn json_for_mutating_commands_and_refusals() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let api = remote(root, "api");
+    let web = remote(root, "web");
+    let mirror = root.join("mirror");
+    let ws = root.join("dev-sandbox/workspaces/w");
+    let ok = |cwd: &Path, args: &[&str]| {
+        let o = rfleet(cwd, args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        json_out(&o)
+    };
+
+    let init = ok(
+        root,
+        &["mirror", "init", mirror.to_str().unwrap(), "--json"],
+    );
+    assert_eq!(init["created"], true);
+    assert_eq!(init["added"], json!([]));
+    assert_eq!(
+        ok(&mirror, &["mirror", "add-repo", &api, "--json"]),
+        json!({"repo": api, "result": "cloned"})
+    );
+    ok(&mirror, &["mirror", "add-repo", &web, "--json"]);
+    assert_eq!(
+        ok(&mirror, &["template", "init", "t", "--json"]),
+        json!({"name": "t", "created": true})
+    );
+    assert_eq!(
+        ok(&mirror, &["template", "add-repo", "t", "web", "--json"]),
+        json!({"template": "t", "repo": "web"})
+    );
+    assert_eq!(
+        ok(&mirror, &["workspace", "init", "w", "--json"]),
+        json!({"name": "w", "dir": ws, "created": true})
+    );
+    assert_eq!(
+        ok(&ws, &["workspace", "add-repo", "api", "--json"]),
+        json!({"repo": "api", "result": "linked"})
+    );
+    assert_eq!(
+        ok(&ws, &["workspace", "edit", "api", "--json"]),
+        json!({"repo": "api", "result": "worktree", "branch": "w"})
+    );
+    assert_eq!(
+        ok(&ws, &["workspace", "apply-template", "t", "--json"]),
+        json!([{"repo": "web", "result": "linked"}])
+    );
+
+    // Unfinished work in api: dry run, refusals and a partial reset.
+    fs::write(ws.join("api/new.txt"), "x\n").unwrap();
+    let blocked = json!({
+        "name": "api", "status": "local-dirty", "uncommitted": ["?? new.txt"], "unmerged": []
+    });
+    let dry = rfleet(&ws, &["workspace", "rm-repo", "api", "--dry-run", "--json"]);
+    assert_eq!(dry.status.code(), Some(1));
+    assert_eq!(
+        json_out(&dry),
+        json!({"repo": "api", "status": "local-dirty", "removable": false})
+    );
+    for args in [
+        &["workspace", "rm-repo", "api", "--json"][..],
+        &["workspace", "reset-repo", "api", "--json"],
+        &["workspace", "rm", "--json"],
+    ] {
+        let o = rfleet(&ws, args);
+        assert_eq!(o.status.code(), Some(1), "{args:?}");
+        let err = json_err(&o);
+        assert!(
+            err["error"].as_str().unwrap().contains("--force"),
+            "{args:?}"
+        );
+        assert_eq!(err["repos"], json!([blocked]), "{args:?}");
+    }
+    let reset = rfleet(&ws, &["workspace", "reset", "--json"]);
+    assert_eq!(reset.status.code(), Some(1));
+    assert_eq!(json_out(&reset), json!({"reset": [], "skipped": [blocked]}));
+
+    let rm = ok(&ws, &["workspace", "rm", "--force", "--json"]);
+    assert_eq!(rm["removed"], true);
+    assert_eq!(rm["kept_branches"], json!([]));
+}

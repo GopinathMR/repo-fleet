@@ -104,6 +104,24 @@ mode prints, and paths are absolute.
 | `template describe` | `{"name", "repos": [name]}` |
 | `workspace ls` | `[{"name", "type"}]`; with `-l` each entry adds `"status"` |
 | `workspace status-repo` | `{"repo", "status"}` |
+| `mirror init` | `{"manifest", "created", "added": [name], "skipped": [dir]}` |
+| `mirror add-repo` | `{"repo", "result": "cloned" \| "refreshed"}` |
+| `mirror set-ws-template` | `{"repo"}` |
+| `template init` | `{"name", "created"}` |
+| `template add-repo` | `{"template", "repo"}` |
+| `workspace init` | `{"name", "dir", "created"}` |
+| `workspace add-repo`, `workspace edit` | `{"repo", "result": "linked" \| "worktree" \| "already-present", "branch"?}` (`branch` only for `worktree`) |
+| `workspace apply-template` | `[ same as add-repo ]` |
+| `workspace rm-repo` | `{"repo", "removed": true, "kept_branch"?}`; with `--dry-run`: `{"repo", "status", "removable"}` |
+| `workspace reset-repo` | `{"repo", "result": "branch-deleted" \| "branch-kept" \| "unchanged", "branch"}` |
+| `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
+| `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
+
+`blocked` is `{"name", "status", "uncommitted": [line], "unmerged": [line]}`: the
+`git status --porcelain` and unmerged `git log --oneline` lines that a `--force` would lose.
+When `rm-repo`, `reset-repo` or `rm` refuse without `--force`, the error object adds
+`"repos": [blocked]`. A partial result, such as `reset` skipping a repo or `mirror ls -l` with a
+failed fetch, still prints its JSON on stdout and exits `1`.
 
 ## mirror
 

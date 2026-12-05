@@ -9,17 +9,24 @@ pub fn run(cmd: TemplateCmd, json: bool) -> anyhow::Result<ExitCode> {
     let mirror = mirror()?;
     match cmd {
         TemplateCmd::Init { name } => {
-            let verb = if mirror.init_template(&name)?.created() {
+            let created = mirror.init_template(&name)?.created();
+            let verb = if created {
                 "created"
             } else {
                 "already exists:"
             };
             eprintln!("{verb} template {name}");
+            if json {
+                emit(json!({ "name": name, "created": created }));
+            }
         }
         TemplateCmd::AddRepo { template, repo } => {
             let mut t = mirror.template(&template)?;
             mirror.add_template_repo(&mut t, &repo)?;
             eprintln!("{template}: added {repo}");
+            if json {
+                emit(json!({ "template": template, "repo": repo }));
+            }
         }
         TemplateCmd::Ls => {
             let names = mirror.templates()?;

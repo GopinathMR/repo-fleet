@@ -33,7 +33,11 @@ fn main() -> ExitCode {
     match run(cli.command, json) {
         Ok(code) => code,
         Err(e) if json => {
-            json_error(&format!("{e:#}"));
+            let mut v = serde_json::json!({ "error": format!("{e:#}") });
+            if let Some(b) = e.downcast_ref::<workspace::Blocked>() {
+                v["repos"] = b.repos.iter().map(workspace::blocked_json).collect();
+            }
+            eprintln!("{v}");
             ExitCode::FAILURE
         }
         Err(e) => {

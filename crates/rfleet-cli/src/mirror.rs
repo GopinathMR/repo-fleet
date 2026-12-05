@@ -22,19 +22,27 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
             } else {
                 "already exists:"
             };
+            let created = init.created();
             let mut mirror = init.into_inner();
-            eprintln!(
-                "{verb} {}",
-                mirror.dir().join(".rfleet/manifest.toml").display()
-            );
-            if let Some(scan) = scan_dir {
-                let report = mirror.scan(scan)?;
-                for name in &report.added {
-                    eprintln!("added {name}");
-                }
-                for dir in &report.skipped {
-                    eprintln!("skipped {} (no origin remote)", dir.display());
-                }
+            let manifest = mirror.dir().join(".rfleet/manifest.toml");
+            eprintln!("{verb} {}", manifest.display());
+            let report = match scan_dir {
+                Some(scan) => mirror.scan(scan)?,
+                None => Default::default(),
+            };
+            for name in &report.added {
+                eprintln!("added {name}");
+            }
+            for dir in &report.skipped {
+                eprintln!("skipped {} (no origin remote)", dir.display());
+            }
+            if json {
+                emit(json!({
+                    "manifest": manifest,
+                    "created": created,
+                    "added": report.added,
+                    "skipped": report.skipped,
+                }));
             }
         }
         MirrorCmd::AddRepo { repo } => {
@@ -44,6 +52,9 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
                 AddRepo::Refreshed => "refreshed",
             };
             eprintln!("{verb} {repo}");
+            if json {
+                emit(json!({ "repo": repo, "result": verb }));
+            }
         }
         MirrorCmd::Ls { long } => {
             let mirror = mirror()?;
@@ -109,6 +120,9 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
         MirrorCmd::SetWsTemplate { repo } => {
             mirror()?.set_workspace_template(&repo)?;
             eprintln!("{repo}: new workspaces will be worktrees of this repo");
+            if json {
+                emit(json!({ "repo": repo }));
+            }
         }
         MirrorCmd::Git { args } => {
             let mirror = mirror()?;
