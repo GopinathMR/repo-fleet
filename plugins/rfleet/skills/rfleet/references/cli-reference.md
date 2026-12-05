@@ -20,7 +20,8 @@ rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
   [edit](#rfleet-workspace-edit), [apply-template](#rfleet-workspace-apply-template),
   [status-repo](#rfleet-workspace-status-repo), [ls](#rfleet-workspace-ls),
   [rm-repo](#rfleet-workspace-rm-repo), [reset-repo](#rfleet-workspace-reset-repo),
-  [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git)
+  [reset](#rfleet-workspace-reset), [rm](#rfleet-workspace-rm), [git](#rfleet-workspace-git),
+  [set-display-name](#rfleet-workspace-set-display-name), [get-display-name](#rfleet-workspace-get-display-name)
 - [print](#print): [mirror-path](#rfleet-print-mirror-path),
   [workspace-base-path](#rfleet-print-workspace-base-path),
   [workspace-name](#rfleet-print-workspace-name), [workspace-path](#rfleet-print-workspace-path)
@@ -120,6 +121,7 @@ mode prints, and paths are absolute.
 | `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
 | `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
 | `mirror git`, `workspace git` | `[{"repo", "exit_code", "stdout", "stderr"}]`, one per repo git ran in |
+| `workspace set-display-name`, `workspace get-display-name` | `{"workspace-display-name": "<display name, or the workspace name>"}` |
 | `print <subcommand>` | `{"<subcommand>": value}`, e.g. `{"mirror-path": "/abs/dir"}`. The key is the kebab-case subcommand name. |
 
 `mirror git` and `workspace git` with `--json` capture each repo's output instead of streaming
@@ -643,6 +645,38 @@ rfleet workspace git [--include-links] <ARGS>...
 - The root repo, if any, counts as a worktree and runs first.
 - Keeps going after a failure, then prints `git failed in: {repos}` and exits `1`.
 
+### `rfleet workspace set-display-name`
+
+Set the workspace's display name (doesn't rename the folder or branches)
+
+```
+rfleet workspace set-display-name <NAME>
+rfleet workspace set-display-name --clear
+```
+
+| Argument / option | Description |
+|-------------------|-------------|
+| `<NAME>` | Display name, any text |
+| `--clear` | Remove the display name, so the workspace name is used again |
+
+- Writes `display_name` under `[workspace]` in `workspace.toml`; nothing else changes. Running
+  it again replaces the value.
+- Surrounding whitespace is trimmed. An empty name, a name together with `--clear`, or neither
+  is a usage error (exit `2`), and the file isn't touched.
+- `--clear` removes the key; on a workspace without one it changes nothing.
+- stdout: the resulting display name, as `get-display-name` prints it.
+
+### `rfleet workspace get-display-name`
+
+Print the workspace's display name (the workspace name if none is set)
+
+```
+rfleet workspace get-display-name
+```
+
+stdout: `display_name` from `workspace.toml`, or the workspace's `name` when it isn't set.
+Pick another workspace with `rfleet workspace --workspace=<name> get-display-name`.
+
 ## print
 
 Print one rfleet path or name, for scripts
@@ -801,6 +835,7 @@ name = "api"
 [workspace]
 name = "checkout-v2"
 manifest_dir = "/Users/me/src/mirror"
+display_name = "Checkout v2"   # set by set-display-name; omitted otherwise
 
 [[repo]]
 name = "ws-root"

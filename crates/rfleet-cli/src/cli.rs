@@ -202,6 +202,17 @@ pub enum WorkspaceCmd {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         args: Vec<String>,
     },
+    /// Set the workspace's display name (doesn't rename the folder or branches)
+    SetDisplayName {
+        /// Display name, any text
+        #[arg(required_unless_present = "clear")]
+        name: Option<String>,
+        /// Remove the display name, so the workspace name is used again
+        #[arg(long, conflicts_with = "name")]
+        clear: bool,
+    },
+    /// Print the workspace's display name (the workspace name if none is set)
+    GetDisplayName,
 }
 
 #[derive(Subcommand)]

@@ -37,9 +37,12 @@ fn completion_zsh_prints_script_with_every_workspace_subcommand() {
         "workspace-base-path",
         "workspace-name",
         "workspace-path",
+        "set-display-name",
+        "get-display-name",
     ] {
         assert!(script.contains(&format!("'{sub}:")), "missing {sub}");
     }
+    assert!(script.contains("--clear[Remove the display name"));
     // --workspace on print workspace-name and workspace-path
     assert_eq!(
         script.matches("'--workspace=[Print this workspace").count(),
