@@ -415,3 +415,121 @@ fn mirror_workspaces_lists_from_anywhere() {
         )
     );
 }
+
+/// stdout as JSON; asserts it is exactly one line ending in a newline.
+fn json_out(o: &Output) -> serde_json::Value {
+    let out = String::from_utf8_lossy(&o.stdout);
+    assert!(
+        out.ends_with('\n') && out.lines().count() == 1,
+        "one JSON line: {out:?}"
+    );
+    serde_json::from_str(&out).unwrap()
+}
+
+fn json_err(o: &Output) -> serde_json::Value {
+    assert!(o.stdout.is_empty(), "stdout: {}", stdout(o));
+    serde_json::from_str(&stderr(o)).unwrap()
+}
+
+#[test]
+fn json_for_read_only_commands() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let url = remote(root, "api");
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for args in [
+        &["mirror", "add-repo", &url][..],
+        &["template", "init", "t"],
+        &["template", "add-repo", "t", "api"],
+        &["workspace", "init", "w"],
+    ] {
+        assert!(rfleet(&mirror, args).status.success(), "{args:?}");
+    }
+    let ws = root.join("dev-sandbox/workspaces/w");
+    assert!(rfleet(&ws, &["workspace", "add-repo", "api"])
+        .status
+        .success());
+
+    let cases: Vec<(&Path, &[&str], serde_json::Value)> = vec![
+        (
+            &mirror,
+            &["mirror", "ls", "--json"],
+            json!([{"name": "api"}]),
+        ),
+        (
+            &mirror,
+            &["--json", "mirror", "workspaces"],
+            json!([{"name": "w", "dir": ws}]),
+        ),
+        (
+            &mirror,
+            &["template", "ls", "--json"],
+            json!([{"name": "t"}]),
+        ),
+        (
+            &mirror,
+            &["template", "describe", "t", "--json"],
+            json!({"name": "t", "repos": ["api"]}),
+        ),
+        (
+            &ws,
+            &["workspace", "ls", "--json"],
+            json!([{"name": "api", "type": "symlink"}]),
+        ),
+        (
+            &ws,
+            &["workspace", "ls", "-l", "--json"],
+            json!([{"name": "api", "type": "symlink", "status": "clean"}]),
+        ),
+        (
+            &ws,
+            &["workspace", "status-repo", "api", "--json"],
+            json!({"repo": "api", "status": "clean"}),
+        ),
+    ];
+    for (cwd, args, want) in cases {
+        let o = rfleet(cwd, args);
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        assert_eq!(json_out(&o), want, "{args:?}");
+    }
+
+    let ls = rfleet(&mirror, &["mirror", "ls", "-l", "--json"]);
+    let ls = json_out(&ls);
+    assert_eq!(ls[0]["status"], "up-to-date");
+    assert!(ls[0].get("error").is_none());
+}
+
+#[test]
+fn json_errors_go_to_stderr() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+
+    let unknown = rfleet(&mirror, &["workspace", "--workspace=nope", "ls", "--json"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert_eq!(json_err(&unknown)["error"], "workspace nope not found");
+
+    let lost = rfleet(root, &["mirror", "ls", "--json"]);
+    assert_eq!(lost.status.code(), Some(1));
+    let msg = json_err(&lost)["error"].as_str().unwrap().to_string();
+    assert!(msg.contains("$RFLEET_MIRROR_DIR is not set"), "{msg}");
+
+    for args in [
+        &["mirror", "ls", "--bogus", "--json"][..],
+        &["mirror", "--repo=x", "ls", "--json"],
+    ] {
+        let o = rfleet(&mirror, args);
+        assert_eq!(o.status.code(), Some(2), "{args:?}");
+        assert!(json_err(&o)["error"].is_string(), "{args:?}");
+    }
+    // Without --json, errors stay text.
+    let text = rfleet(&mirror, &["workspace", "--workspace=nope", "ls"]);
+    assert_eq!(stderr(&text).trim(), "rfleet: workspace nope not found");
+}

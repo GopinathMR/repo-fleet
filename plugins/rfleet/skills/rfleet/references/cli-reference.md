@@ -6,7 +6,7 @@ descriptions in the argument tables are the same help strings that `rfleet --hel
 falls out of sync with them.
 
 ```
-rfleet [--verbose[=true|false]] <command> <subcommand> [args]
+rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
 ```
 
 - [Concepts](#concepts)
@@ -68,6 +68,7 @@ and without `/` or `\`.
 | Option | Description |
 |--------|-------------|
 | `--verbose[=<VERBOSE>]` | Print each git command to stderr before running it |
+| `--json` | Print the result as JSON on stdout, and errors as JSON on stderr |
 
 Accepted anywhere on the command line. Write it bare (`--verbose`) or with `=`
 (`--verbose=true`, `--verbose=false`). A space-separated value isn't accepted, so
@@ -85,6 +86,24 @@ and errors are prefixed `rfleet:`. Scripts and agents can read stdout without fi
 | `0` | Success |
 | `1` | Error or refusal: not in a mirror or workspace, unknown name, a guard refused without `--force`, a git command failed, `rm-repo --dry-run` on a repo that isn't removable, `reset` skipped a repo, or `workspace git` failed in a repo |
 | `2` | Usage error: unknown command or option, missing argument |
+
+### JSON output
+
+With `--json` (accepted anywhere on the command line), stdout is exactly one line of JSON: the
+command's result. Progress and notices still go to stderr as text, and exit codes don't change.
+A command that fails prints nothing on stdout and one JSON object on stderr:
+`{"error": "<message>"}`, the same message text mode prints after `rfleet: `. A usage error
+with `--json` uses the same shape and exits `2`. Statuses are the same kebab-case words text
+mode prints, and paths are absolute.
+
+| Command | stdout with `--json` |
+|---------|----------------------|
+| `mirror ls` | `[{"name"}]`; with `-l`: `[{"name", "origin", "status", "error"?}]` (`error` only on `fetch-failed`) |
+| `mirror workspaces` | `[{"name", "dir"}]` |
+| `template ls` | `[{"name"}]` |
+| `template describe` | `{"name", "repos": [name]}` |
+| `workspace ls` | `[{"name", "type"}]`; with `-l` each entry adds `"status"` |
+| `workspace status-repo` | `{"repo", "status"}` |
 
 ## mirror
 

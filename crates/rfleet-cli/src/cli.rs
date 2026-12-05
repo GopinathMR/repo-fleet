@@ -12,6 +12,10 @@ pub struct Cli {
           default_missing_value = "true", default_value_t = false, action = ArgAction::Set)]
     pub verbose: bool,
 
+    /// Print the result as JSON on stdout, and errors as JSON on stderr
+    #[arg(long, global = true)]
+    pub json: bool,
+
     #[command(subcommand)]
     pub command: Command,
 }

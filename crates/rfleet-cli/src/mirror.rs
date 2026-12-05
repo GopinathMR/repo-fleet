@@ -1,20 +1,14 @@
 use std::process::ExitCode;
 
 use rfleet::{AddRepo, Mirror, MirrorStatus};
+use serde_json::json;
 
-use clap::CommandFactory;
+use crate::cli::{MirrorArgs, MirrorCmd};
+use crate::{cwd, emit, mirror, print_table, usage_error};
 
-use crate::cli::{Cli, MirrorArgs, MirrorCmd};
-use crate::{cwd, mirror, print_table};
-
-pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
+pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<ExitCode> {
     if repo.is_some() && !matches!(cmd, MirrorCmd::Git { .. }) {
-        Cli::command()
-            .error(
-                clap::error::ErrorKind::ArgumentConflict,
-                "--repo only applies to `rfleet mirror git`",
-            )
-            .exit(); // usage error, exit 2
+        usage_error(json, "--repo only applies to `rfleet mirror git`");
     }
     match cmd {
         MirrorCmd::Init {
@@ -54,17 +48,39 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
         MirrorCmd::Ls { long } => {
             let mirror = mirror()?;
             if !long {
-                for r in mirror.repos() {
-                    println!("{}", r.name);
+                if json {
+                    emit(
+                        mirror
+                            .repos()
+                            .iter()
+                            .map(|r| json!({ "name": r.name }))
+                            .collect(),
+                    );
+                } else {
+                    for r in mirror.repos() {
+                        println!("{}", r.name);
+                    }
                 }
                 return Ok(ExitCode::SUCCESS);
             }
             let states = mirror.repo_states();
-            let rows: Vec<Vec<String>> = states
-                .iter()
-                .map(|s| vec![s.name.clone(), s.origin.clone(), s.status.to_string()])
-                .collect();
-            print_table(&rows);
+            if json {
+                let list = states.iter().map(|s| {
+                    let mut v =
+                        json!({ "name": s.name, "origin": s.origin, "status": s.status.as_str() });
+                    if let Some(e) = &s.error {
+                        v["error"] = e.as_str().into();
+                    }
+                    v
+                });
+                emit(list.collect());
+            } else {
+                let rows: Vec<Vec<String>> = states
+                    .iter()
+                    .map(|s| vec![s.name.clone(), s.origin.clone(), s.status.to_string()])
+                    .collect();
+                print_table(&rows);
+            }
             for s in &states {
                 if let Some(e) = &s.error {
                     eprintln!("{}: {e}", s.name);
@@ -75,12 +91,20 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs) -> anyhow::Result<ExitCode> {
             }
         }
         MirrorCmd::Workspaces => {
-            let rows: Vec<Vec<String>> = mirror()?
-                .workspaces()?
-                .iter()
-                .map(|w| vec![w.name().into(), w.dir().display().to_string()])
-                .collect();
-            print_table(&rows);
+            let list = mirror()?.workspaces()?;
+            if json {
+                emit(
+                    list.iter()
+                        .map(|w| json!({ "name": w.name(), "dir": w.dir() }))
+                        .collect(),
+                );
+            } else {
+                let rows: Vec<Vec<String>> = list
+                    .iter()
+                    .map(|w| vec![w.name().into(), w.dir().display().to_string()])
+                    .collect();
+                print_table(&rows);
+            }
         }
         MirrorCmd::SetWsTemplate { repo } => {
             mirror()?.set_workspace_template(&repo)?;

@@ -2,20 +2,21 @@ use std::process::ExitCode;
 
 use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
 
-use clap::CommandFactory;
+use serde_json::json;
 
-use crate::cli::{Cli, WorkspaceArgs, WorkspaceCmd};
-use crate::{cwd, mirror, print_table};
+use crate::cli::{WorkspaceArgs, WorkspaceCmd};
+use crate::{cwd, emit, mirror, print_table, usage_error};
 
-pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<ExitCode> {
+pub fn run(
+    WorkspaceArgs { workspace, cmd }: WorkspaceArgs,
+    json: bool,
+) -> anyhow::Result<ExitCode> {
     if let WorkspaceCmd::Init { name } = &cmd {
         if workspace.is_some() {
-            Cli::command()
-                .error(
-                    clap::error::ErrorKind::ArgumentConflict,
-                    "--workspace can't be used with `rfleet workspace init`",
-                )
-                .exit(); // usage error, exit 2
+            usage_error(
+                json,
+                "--workspace can't be used with `rfleet workspace init`",
+            );
         }
         let init = mirror()?.init_workspace(name)?;
         let verb = if init.created() {
@@ -79,19 +80,41 @@ pub fn run(WorkspaceArgs { workspace, cmd }: WorkspaceArgs) -> anyhow::Result<Ex
                 return Ok(ExitCode::FAILURE);
             }
         }
-        WorkspaceCmd::StatusRepo { repo } => println!("{}", ws.repo_state(&repo)?.status),
+        WorkspaceCmd::StatusRepo { repo } => {
+            let status = ws.repo_state(&repo)?.status;
+            if json {
+                emit(json!({ "repo": repo, "status": status.as_str() }));
+            } else {
+                println!("{status}");
+            }
+        }
         WorkspaceCmd::Ls { long } => {
             let mut rows: Vec<Vec<String>> = vec![];
             if long {
                 for s in ws.repo_states()? {
-                    rows.push(vec![s.name, s.kind.as_str().into(), s.status.to_string()]);
+                    rows.push(vec![
+                        s.name,
+                        s.kind.as_str().into(),
+                        s.status.as_str().into(),
+                    ]);
                 }
             } else {
                 for r in ws.repos() {
                     rows.push(vec![r.name.clone(), r.kind.as_str().into()]);
                 }
             }
-            print_table(&rows);
+            if json {
+                let keys = ["name", "type", "status"];
+                let objects = rows.iter().map(|row| {
+                    keys.iter()
+                        .zip(row)
+                        .map(|(k, v)| (k.to_string(), json!(v)))
+                        .collect()
+                });
+                emit(objects.map(serde_json::Value::Object).collect());
+            } else {
+                print_table(&rows);
+            }
         }
         WorkspaceCmd::RmRepo {
             repo,
