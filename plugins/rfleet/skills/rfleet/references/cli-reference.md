@@ -103,7 +103,7 @@ mode prints, and paths are absolute.
 | Command | stdout with `--json` |
 |---------|----------------------|
 | `mirror ls` | `[{"name"}]`; with `-l`: `[{"name", "origin", "status", "error"?}]` (`error` only on `fetch-failed`) |
-| `mirror workspaces` | `[{"name", "dir"}]` |
+| `mirror workspaces` | `[{"name", "dir", "display_name"}]` (`display_name` is the workspace name when none is set) |
 | `template ls` | `[{"name"}]` |
 | `template describe` | `{"name", "repos": [name]}` |
 | `workspace ls` | `[{"name", "type"}]`; with `-l` each entry adds `"status"` |
@@ -234,6 +234,8 @@ rfleet mirror workspaces
   `.rfleet/workspace.toml`; its name comes from that file. Other folders are skipped.
 - Works from any folder once the mirror is found (cwd or `$RFLEET_MIRROR_DIR`), also when
   `workspace_base_dir` is outside the mirror.
+- With `--json`, each entry also has `display_name`: the one set with
+  [`workspace set-display-name`](#rfleet-workspace-set-display-name), or the workspace name.
 - No workspaces (or no `workspace_base_dir` yet) prints nothing and exits `0`. An unreadable
   `workspace.toml` is an error naming the file.
 

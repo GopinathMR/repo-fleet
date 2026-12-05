@@ -106,7 +106,7 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
             if json {
                 emit(
                     list.iter()
-                        .map(|w| json!({ "name": w.name(), "dir": w.dir() }))
+                        .map(|w| json!({ "name": w.name(), "dir": w.dir(), "display_name": w.display_name() }))
                         .collect(),
                 );
             } else {
