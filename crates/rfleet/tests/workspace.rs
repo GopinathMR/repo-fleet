@@ -304,3 +304,31 @@ fn workspaces_lists_only_workspace_dirs_sorted() {
         ]
     );
 }
+
+#[test]
+fn display_name_sets_replaces_and_clears() {
+    let fx = Fixture::new();
+    let mut ws = workspace(&fx, "feat");
+    ws.add_repo("api", Mode::Link, None).unwrap();
+    let path = ws.dir().join(".rfleet/workspace.toml");
+    let before = fs::read_to_string(&path).unwrap();
+    assert!(!before.contains("display_name"));
+    assert_eq!(ws.display_name(), "feat");
+
+    ws.set_display_name(Some("Sol → rfleet")).unwrap();
+    ws.set_display_name(Some("Login fix")).unwrap();
+    let ws = Workspace::discover(ws.dir()).unwrap();
+    assert_eq!(ws.display_name(), "Login fix");
+    assert_eq!(ws.name(), "feat");
+    assert_eq!(ws.repos().len(), 1);
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(text.contains("display_name = \"Login fix\""));
+
+    let mut ws = ws;
+    ws.set_display_name(None).unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    assert_eq!(
+        Workspace::discover(ws.dir()).unwrap().display_name(),
+        "feat"
+    );
+}
