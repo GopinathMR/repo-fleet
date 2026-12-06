@@ -255,9 +255,27 @@ impl Workspace {
         config::save(&workspace_path(&self.dir), &self.file)
     }
 
+    /// The branch a new worktree gets without `--worktree-name`: the display name as a
+    /// branch slug (`Sol → rfleet` → `sol-rfleet`) when one is set and the slug is usable,
+    /// else the workspace name.
+    pub fn default_branch(&self, repo: &MirrorRepo) -> String {
+        let slug = self
+            .file
+            .workspace
+            .display_name
+            .as_deref()
+            .map(branch_slug)
+            .unwrap_or_default();
+        if !slug.is_empty() && self.check_branch(repo, &slug).is_ok() {
+            slug
+        } else {
+            self.name().into()
+        }
+    }
+
     /// Add a mirror repo. [`Mode::Edit`] makes a worktree on branch `worktree_name`, default
-    /// the workspace name (ignored for [`Mode::Link`]). Already present → unchanged,
-    /// [`Added::AlreadyPresent`].
+    /// [`Workspace::default_branch`] (ignored for [`Mode::Link`]). Already present →
+    /// unchanged, [`Added::AlreadyPresent`].
     pub fn add_repo(
         &mut self,
         name: &str,
@@ -283,7 +301,7 @@ impl Workspace {
                 Ok(Added::Linked)
             }
             Mode::Edit => {
-                let branch = worktree_name.unwrap_or(self.name()).to_string();
+                let branch = worktree_name.map_or_else(|| self.default_branch(&repo), Into::into);
                 self.add_worktree(&repo, &branch, false)?;
                 self.set_entry(entry(name, RepoKind::Worktree, Some(branch)))?;
                 Ok(Added::Worktree)
@@ -292,7 +310,7 @@ impl Workspace {
     }
 
     /// Replace a repo's symlink with a worktree on branch `worktree_name`, default the
-    /// workspace name (or the branch a forced reset kept). The kept branch is resumed only
+    /// branch a forced reset kept, else [`Workspace::default_branch`]. The kept branch is resumed only
     /// under its own name. Already a worktree → [`Added::AlreadyPresent`].
     pub fn edit(&mut self, name: &str, worktree_name: Option<&str>) -> Result<Added> {
         let entry = self.entry(name)?;
@@ -301,7 +319,11 @@ impl Workspace {
             RepoKind::Root => return Err(Error::RootRepo(name.into())),
             RepoKind::Symlink => {}
         }
-        let stored = self.worktree_name(name)?.to_string();
+        let repo = self.mirror.repo(name)?.clone();
+        let stored = match entry.worktree_name.clone() {
+            Some(n) => n,
+            None => self.default_branch(&repo),
+        };
         let branch = worktree_name.map_or(stored.clone(), str::to_string);
         if entry.kept_branch && branch != stored {
             // Switching names would silently orphan the kept work.
@@ -311,7 +333,6 @@ impl Workspace {
             });
         }
         let kept = entry.kept_branch;
-        let repo = self.mirror.repo(name)?.clone();
         let path = self.repo_path(name);
         if path.is_symlink() {
             fs::remove_file(&path)?;
@@ -413,6 +434,16 @@ impl Workspace {
         }
         Ok(())
     }
+}
+
+/// Lowercase ASCII letters and digits; every other run of characters becomes one `-`,
+/// trimmed at both ends. `Sol → rfleet` → `sol-rfleet`, `→` → empty.
+fn branch_slug(s: &str) -> String {
+    s.to_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join("-")
 }
 
 pub(crate) fn entry(name: &str, kind: RepoKind, worktree_name: Option<String>) -> WorkspaceRepo {

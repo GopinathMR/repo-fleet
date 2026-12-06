@@ -131,15 +131,15 @@ pub enum WorkspaceCmd {
         /// Create a worktree instead of a symlink
         #[arg(long)]
         edit: bool,
-        /// Branch for the worktree instead of the workspace name (needs --edit)
+        /// Branch for the worktree instead of the display name (needs --edit)
         #[arg(long, value_name = "NAME", requires = "edit")]
         worktree_name: Option<String>,
     },
-    /// Replace a repo's symlink with a worktree on a branch named after the workspace
+    /// Replace a repo's symlink with a worktree on a branch named after the workspace's display name
     Edit {
         /// Repo name in this workspace
         repo: String,
-        /// Branch for the worktree instead of the workspace name
+        /// Branch for the worktree instead of the display name
         #[arg(long, value_name = "NAME")]
         worktree_name: Option<String>,
     },
