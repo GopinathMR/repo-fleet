@@ -161,8 +161,9 @@ impl Workspace {
         let Some(Found::Workspace(dir)) = discover::walk(&start) else {
             return Err(Error::NotInWorkspace(start));
         };
-        let file: WorkspaceFile = config::load(&workspace_path(&dir))?;
-        let mirror = Mirror::open(&file.workspace.manifest_dir)?;
+        let path = workspace_path(&dir);
+        let file: WorkspaceFile = config::load(&path)?;
+        let mirror = Mirror::open_from(&file.workspace.manifest_dir, &path)?;
         Ok(Workspace { dir, mirror, file })
     }
 

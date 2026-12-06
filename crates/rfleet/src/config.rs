@@ -22,6 +22,20 @@ pub(crate) fn workspace_path(workspace_dir: &Path) -> PathBuf {
     workspace_dir.join(DIR).join(WORKSPACE)
 }
 
+/// Expand `~`, `$VAR` and `${VAR}` in a path read from `origin` (a file or env var name).
+/// The config structs keep the raw text, so saves write back what the user wrote.
+pub(crate) fn expand(raw: &Path, origin: &str) -> Result<PathBuf> {
+    let Some(s) = raw.to_str() else {
+        return Ok(raw.into()); // non-UTF-8: nothing we could expand
+    };
+    shellexpand::full(s)
+        .map(|p| PathBuf::from(p.as_ref()))
+        .map_err(|e| Error::UnsetVar {
+            var: e.var_name,
+            origin: origin.into(),
+        })
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct Manifest {
     pub manifest: ManifestHeader,
@@ -166,6 +180,23 @@ pub(crate) fn create_new<T: Serialize>(path: &Path, value: &T) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expand_tilde_and_vars_and_rejects_unset() {
+        let home = PathBuf::from(std::env::var("HOME").unwrap());
+        let ex = |s: &str| expand(Path::new(s), "f.toml");
+        assert_eq!(ex("~").unwrap(), home);
+        assert_eq!(ex("~/m").unwrap(), home.join("m"));
+        assert_eq!(ex("$HOME/m").unwrap(), home.join("m"));
+        assert_eq!(ex("${HOME}/m").unwrap(), home.join("m"));
+        assert_eq!(ex("/abs/m").unwrap(), PathBuf::from("/abs/m"));
+        assert_eq!(ex("rel/m").unwrap(), PathBuf::from("rel/m"));
+        let err = ex("$RFLEET_SURELY_UNSET_VAR/m").unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "$RFLEET_SURELY_UNSET_VAR is not set (in f.toml)"
+        );
+    }
 
     #[test]
     fn manifest_round_trips_with_repo_tables() {

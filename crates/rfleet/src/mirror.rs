@@ -87,12 +87,21 @@ impl Mirror {
             return Err(Error::NoManifest(dir));
         }
         let manifest: Manifest = config::load(&path)?;
-        let workspace_base_dir = normalize(&dir.join(&manifest.manifest.workspace_base_dir));
+        let base = config::expand(
+            &manifest.manifest.workspace_base_dir,
+            &path.display().to_string(),
+        )?;
+        let workspace_base_dir = normalize(&dir.join(base));
         Ok(Mirror {
             dir,
             workspace_base_dir,
             manifest,
         })
+    }
+
+    /// Open the mirror at a workspace's `manifest_dir`, expanded; `file` is its workspace.toml.
+    pub(crate) fn open_from(manifest_dir: &Path, file: &Path) -> Result<Mirror> {
+        Mirror::open(config::expand(manifest_dir, &file.display().to_string())?)
     }
 
     /// Find the mirror from `start` or any parent. From inside a workspace, follows its
@@ -103,13 +112,14 @@ impl Mirror {
         match discover::walk(&start) {
             Some(Found::Mirror(dir)) => Mirror::open(dir),
             Some(Found::Workspace(dir)) => {
-                let file: WorkspaceFile = config::load(&workspace_path(&dir))?;
-                Mirror::open(file.workspace.manifest_dir)
+                let path = workspace_path(&dir);
+                let file: WorkspaceFile = config::load(&path)?;
+                Mirror::open_from(&file.workspace.manifest_dir, &path)
             }
             None => {
-                let dir = normalize(&std::path::absolute(
-                    fallback.ok_or(Error::NotInMirror(start))?,
-                )?);
+                let fallback = fallback.ok_or(Error::NotInMirror(start))?;
+                let fallback = config::expand(fallback, "$RFLEET_MIRROR_DIR")?;
+                let dir = normalize(&std::path::absolute(fallback)?);
                 Mirror::open(&dir).map_err(|e| match e {
                     Error::NoManifest(_) => Error::BadMirrorDir(dir),
                     e => e,

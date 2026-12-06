@@ -35,7 +35,7 @@ rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
 | Term | Meaning |
 |------|---------|
 | mirror | A directory holding one clone of every repo, each on its default branch, plus `.rfleet/manifest.toml`. |
-| workspace base dir | The directory holding all workspaces: `workspace_base_dir` in the manifest, relative to the mirror or absolute. Default `../dev-sandbox/workspaces`, a sibling of the mirror, so the mirror holds only clones and `.rfleet/`. |
+| workspace base dir | The directory holding all workspaces: `workspace_base_dir` in the manifest, relative to the mirror or absolute ([`~` and `$VAR` expand](#paths)). Default `../dev-sandbox/workspaces`, a sibling of the mirror, so the mirror holds only clones and `.rfleet/`. |
 | workspace | `{workspace base dir}/{name}`, with `.rfleet/workspace.toml`. One per feature or task. |
 | symlink repo | A workspace entry that links to the mirror clone. Read-only context, nothing copied. |
 | worktree repo | A workspace entry that is a `git worktree` of the mirror clone, on a branch named after the workspace. |
@@ -64,6 +64,13 @@ export RFLEET_MIRROR_DIR=~/src/mirror
 rfleet mirror ls
 rfleet workspace --workspace=checkout-v2 edit api
 ```
+
+<a id="paths"></a>**Paths.** `manifest_dir` in `workspace.toml`, `workspace_base_dir` in
+`manifest.toml` and `$RFLEET_MIRROR_DIR` expand `~`, `~/…`, `$VAR` and `${VAR}` when rfleet reads
+them, so `manifest_dir = "~/src/mirror"` works on any machine whose mirror is in the same place.
+Commands that rewrite those files keep the text as written. An unset variable is an error:
+`$VAR is not set (in {file or $RFLEET_MIRROR_DIR})`, exit `1`. A set but empty variable expands to
+an empty string. `workspace init` still writes an absolute `manifest_dir`.
 
 **Names.** Repo, template and workspace names must be plain names: not empty, not `.` or `..`,
 and without `/` or `\`.
@@ -832,7 +839,7 @@ leaves a half-written file.
 
 ```toml
 [manifest]
-workspace_base_dir = "../dev-sandbox/workspaces"   # relative to the mirror, or absolute
+workspace_base_dir = "../dev-sandbox/workspaces"   # relative to the mirror, or absolute; ~ and $VAR expand
 
 [[repo]]
 name = "api"
@@ -861,7 +868,7 @@ name = "api"
 ```toml
 [workspace]
 name = "checkout-v2"
-manifest_dir = "/Users/me/src/mirror"
+manifest_dir = "/Users/me/src/mirror"   # absolute when written; ~ and $VAR also work
 display_name = "Checkout v2"   # set by set-display-name; omitted otherwise
 
 [[repo]]
