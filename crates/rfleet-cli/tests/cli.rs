@@ -39,9 +39,11 @@ fn completion_zsh_prints_script_with_every_workspace_subcommand() {
         "workspace-path",
         "set-display-name",
         "get-display-name",
+        "get-ws-template",
     ] {
         assert!(script.contains(&format!("'{sub}:")), "missing {sub}");
     }
+    assert!(script.contains("--ws-template=[Create it from this mirror repo"));
     assert!(script.contains("--clear[Remove the display name"));
     // --workspace on print workspace-name and workspace-path
     assert_eq!(

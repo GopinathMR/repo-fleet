@@ -13,7 +13,8 @@ rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
 - [Global options](#global-options)
 - [Output and exit codes](#output-and-exit-codes)
 - [mirror](#mirror): [init](#rfleet-mirror-init), [add-repo](#rfleet-mirror-add-repo), [ls](#rfleet-mirror-ls), [git](#rfleet-mirror-git),
-  [workspaces](#rfleet-mirror-workspaces), [set-ws-template](#rfleet-mirror-set-ws-template)
+  [workspaces](#rfleet-mirror-workspaces), [set-ws-template](#rfleet-mirror-set-ws-template),
+  [get-ws-template](#rfleet-mirror-get-ws-template)
 - [template](#template): [init](#rfleet-template-init), [add-repo](#rfleet-template-add-repo),
   [ls](#rfleet-template-ls), [describe](#rfleet-template-describe)
 - [workspace](#workspace): [init](#rfleet-workspace-init), [add-repo](#rfleet-workspace-add-repo),
@@ -111,6 +112,7 @@ mode prints, and paths are absolute.
 | `mirror init` | `{"manifest", "created", "added": [name], "skipped": [dir]}` |
 | `mirror add-repo` | `{"repo", "result": "cloned" \| "refreshed"}` |
 | `mirror set-ws-template` | `{"repo"}` |
+| `mirror get-ws-template` | `{"ws-template": "<repo>" \| null}` |
 | `template init` | `{"name", "created"}` |
 | `template add-repo` | `{"template", "repo"}` |
 | `workspace init` | `{"name", "dir", "created"}` |
@@ -258,6 +260,18 @@ rfleet mirror set-ws-template <REPO>
 - Only workspaces created afterwards use it. To stop using it, delete the line from
   `manifest.toml`.
 - stderr: `{repo}: new workspaces will be worktrees of this repo`.
+
+### `rfleet mirror get-ws-template`
+
+Print the workspace template repo, if one is set
+
+```
+rfleet mirror get-ws-template
+```
+
+- stdout: the repo with `workspace_template_repo = true` in `manifest.toml`.
+- With none set, stdout is empty, stderr says `no workspace template repo set`, and the exit
+  code is `0`. `--json` prints `{"ws-template": null}`.
 
 ### `rfleet mirror git`
 

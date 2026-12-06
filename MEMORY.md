@@ -61,3 +61,4 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
   + `symlink_repo_for`; mirror clone paths aren't managed → allowed. `discover` resolves `..`.
 
 - Default worktree branch is one helper, `Workspace::default_branch`, shared by `edit`, `add-repo --edit`, `apply-template --edit`: display name slugged (lowercase ASCII alnum, other runs → `-`), else workspace name when unset/empty/fails `check_branch`. `edit` checks a kept `worktree_name` first. Root repo stays on `{workspace}`.
+- (0.3.5) `workspace init --ws-template=<repo>`: `Mirror::init_workspace_from` → shared `init_with(name, Option<MirrorRepo>)`; repo checked first via `cloned_repo` (also used by `set_workspace_template`); manifest never written. `mirror get-ws-template` → `{"ws-template": name|null}`, unset = empty stdout + stderr note, exit 0.

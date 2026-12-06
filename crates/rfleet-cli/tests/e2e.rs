@@ -905,9 +905,29 @@ fn workspace_init_with_ws_template() {
             .success());
     }
 
-    // Optional: without it, init is a plain workspace when the mirror has no template.
+    // No template set: get-ws-template is empty, and init without the flag is plain.
+    let get = rfleet(&mirror, &["mirror", "get-ws-template"]);
+    assert!(get.status.success());
+    assert_eq!(stdout(&get), "");
+    assert!(stderr(&get).contains("no workspace template repo set"));
+    assert_eq!(
+        json_out(&rfleet(&mirror, &["--json", "mirror", "get-ws-template"])),
+        serde_json::json!({ "ws-template": null })
+    );
     let plain = Path::new(&stdout(&rfleet(&mirror, &["workspace", "init", "plain"]))).to_path_buf();
     assert_eq!(stdout(&rfleet(&plain, &["workspace", "ls"])), "");
+
+    assert!(rfleet(&mirror, &["mirror", "set-ws-template", "ws-root"])
+        .status
+        .success());
+    assert_eq!(
+        stdout(&rfleet(&mirror, &["mirror", "get-ws-template"])),
+        "ws-root"
+    );
+    assert_eq!(
+        json_out(&rfleet(&mirror, &["--json", "mirror", "get-ws-template"])),
+        serde_json::json!({ "ws-template": "ws-root" })
+    );
 
     let ws = rfleet(
         &mirror,
@@ -916,6 +936,11 @@ fn workspace_init_with_ws_template() {
     assert!(ws.status.success(), "{}", stderr(&ws));
     let ws = Path::new(&stdout(&ws)).to_path_buf();
     assert_eq!(stdout(&rfleet(&ws, &["workspace", "ls"])), "other  root");
+    // The override didn't change the mirror's setting.
+    assert_eq!(
+        stdout(&rfleet(&mirror, &["mirror", "get-ws-template"])),
+        "ws-root"
+    );
 
     let unknown = rfleet(
         &mirror,

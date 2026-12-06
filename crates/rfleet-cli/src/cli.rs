@@ -83,6 +83,8 @@ pub enum MirrorCmd {
         /// Repo name in the mirror
         repo: String,
     },
+    /// Print the workspace template repo, if one is set
+    GetWsTemplate,
 }
 
 #[derive(Subcommand)]
