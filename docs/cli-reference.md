@@ -125,10 +125,10 @@ mode prints, and paths are absolute.
 | `workspace init` | `{"name", "dir", "created"}` |
 | `workspace add-repo`, `workspace edit` | `{"repo", "result": "linked" \| "worktree" \| "already-present", "branch"?}` (`branch` only for `worktree`) |
 | `workspace apply-template` | `[ same as add-repo ]` |
-| `workspace rm-repo` | `{"repo", "removed": true, "kept_branch"?}`; with `--dry-run`: `{"repo", "status", "removable"}` |
-| `workspace reset-repo` | `{"repo", "result": "branch-deleted" \| "branch-kept" \| "unchanged", "branch"}` |
+| `workspace rm-repo` | `{"repo", "removed": true, "kept_branch"?, "notes"?}`; with `--dry-run`: `{"repo", "status", "removable"}` |
+| `workspace reset-repo` | `{"repo", "result": "branch-deleted" \| "branch-kept" \| "remote-branch-kept" \| "unchanged", "branch", "notes"?}` |
 | `workspace reset` | `{"reset": [ same as reset-repo ], "skipped": [blocked]}`; exit `1` when `skipped` isn't empty |
-| `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo]}` |
+| `workspace rm` | `{"removed": true, "leftover_dir"?, "kept_branches": [repo], "notes"?}` |
 | `mirror git`, `workspace git` | `[{"repo", "exit_code", "stdout", "stderr"}]`, one per repo git ran in |
 | `workspace set-display-name`, `workspace get-display-name` | `{"workspace-display-name": "<display name, or the workspace name>"}` |
 | `print <subcommand>` | `{"<subcommand>": value}`, e.g. `{"mirror-path": "/abs/dir"}`. The key is the kebab-case subcommand name. |
@@ -141,6 +141,11 @@ fixed output formats and refuse `--json` with an error (exit `1`).
 
 `blocked` is `{"name", "status", "uncommitted": [line], "unmerged": [line]}`: the
 `git status --porcelain` and unmerged `git log --oneline` lines that a `--force` would lose.
+`notes` appears only with `--skip-remote-delete` and only when there is something to say:
+`[{"repo", "level": "info" | "warning", "message", "pr": n | null}]`, the same lines stderr shows
+(see [Keeping the branch on origin](#keeping-the-branch-on-origin)). With `reset`, each item of
+`reset` carries its own.
+
 When `rm-repo`, `reset-repo` or `rm` refuse without `--force`, the error object adds
 `"repos": [blocked]`. A partial result, such as `reset` skipping a repo or `mirror ls -l` with a
 failed fetch, still prints its JSON on stdout and exits `1`.
@@ -454,6 +459,7 @@ rfleet workspace edit [OPTIONS] <REPO>
 |-------------------|-------------|
 | `<REPO>` | Repo name in this workspace |
 | `--worktree-name <NAME>` | Branch for the worktree instead of the display name |
+| `--resume-remote-branch` | Start from origin/<branch> if it exists (a branch kept by --skip-remote-delete) |
 
 - The branch `{branch}` is `--worktree-name` if given. Otherwise it is the repo's stored
   `worktree_name` (set when a forced `reset-repo` kept a branch), else the workspace's display
@@ -472,6 +478,10 @@ rfleet workspace edit [OPTIONS] <REPO>
   The one exception is a branch this workspace's own forced `reset-repo` kept (marked
   `kept_branch = true` in `workspace.toml`). That branch is reused with its commits, locally if
   it is there and from `origin/{branch}` otherwise.
+- `--resume-remote-branch` lifts the refusal for a branch that exists only on origin, such as
+  one `reset-repo --skip-remote-delete` left behind while its PR is open: the worktree gets a
+  local `{branch}` starting from `origin/{branch}`. With no `origin/{branch}` it starts from the
+  default branch as usual. A local `{branch}` is still refused.
 - With a kept branch, `--worktree-name` naming a different branch is refused, so the kept work
   is never silently dropped: ``{repo} has kept branch {branch} with unmerged work; run edit
   without --worktree-name to resume it, or delete the branch first``.
@@ -534,7 +544,7 @@ The guards use this status:
 |--------|-----------------------------------|-----------------------------------------|
 | `clean` | allowed | nothing to do |
 | `clean-worktree` | allowed | allowed |
-| `unmerged-change-on-remote` | refused | refused |
+| `unmerged-change-on-remote` | refused (allowed with `--skip-remote-delete`) | refused (allowed with `--skip-remote-delete`) |
 | `local-dirty`, `local-only-committed-changes` | refused | refused |
 
 ### `rfleet workspace ls`
@@ -559,7 +569,7 @@ fetches each worktree.
 Remove a repo from this workspace
 
 ```
-rfleet workspace rm-repo <REPO> [--force | --dry-run]
+rfleet workspace rm-repo <REPO> [--force | --dry-run] [--skip-remote-delete]
 ```
 
 | Argument / option | Description |
@@ -567,6 +577,7 @@ rfleet workspace rm-repo <REPO> [--force | --dry-run]
 | `<REPO>` | Repo name in this workspace |
 | `--force` | Remove even if it has unmerged work |
 | `--dry-run` | Only print the status; change nothing |
+| `--skip-remote-delete` | Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin |
 
 - The root repo is refused with ``{repo} is this workspace's root; use `rfleet workspace rm` `` (exit `1`).
 - A symlink is unlinked; the mirror clone is untouched.
@@ -586,6 +597,9 @@ rfleet workspace rm-repo <REPO> [--force | --dry-run]
   ```
 - `--dry-run` prints the status to stdout and exits `0` if the repo is removable, `1` if not.
   It can't be combined with `--force`.
+- `--skip-remote-delete` deletes the local branch only and never `origin/{branch}`, and also lets
+  `unmerged-change-on-remote` through without `--force`. See
+  [Keeping the branch on origin](#keeping-the-branch-on-origin).
 - stderr on success: `removed {repo}`.
 
 ### `rfleet workspace reset-repo`
@@ -593,13 +607,14 @@ rfleet workspace rm-repo <REPO> [--force | --dry-run]
 Turn a worktree repo back into a symlink (deletes its branch once merged)
 
 ```
-rfleet workspace reset-repo <REPO> [--force]
+rfleet workspace reset-repo <REPO> [--force] [--skip-remote-delete]
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `<REPO>` | Repo name in this workspace |
 | `--force` | Reset even if it has uncommitted or unmerged work (discards it) |
+| `--skip-remote-delete` | Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin |
 
 - Removes the worktree and links the repo back to the mirror.
 - Without `--force`, only `clean-worktree` passes, and its merged `{branch}` branch is
@@ -608,27 +623,54 @@ rfleet workspace reset-repo <REPO> [--force]
   Uncommitted changes are lost, but the branch is kept, locally and on `origin`, and the repo is
   marked `kept_branch = true`, keeping its `worktree_name`. A later `workspace edit` in this
   workspace resumes it. A merged reset drops `worktree_name`, so the next `edit` starts over.
+- With `--skip-remote-delete`, `unmerged-change-on-remote` (pushed, PR open) passes too. For it
+  and for `clean-worktree`, the local branch is deleted and `origin/{branch}` is kept. The repo
+  is not marked `kept_branch`; resume with `edit --resume-remote-branch`. See
+  [Keeping the branch on origin](#keeping-the-branch-on-origin).
 - A symlink repo is left as it is. The root repo is refused, as with `rm-repo`.
-- stderr: `{repo}: back to symlink (merged branch {branch} deleted)` or
-  `{repo}: back to symlink (branch {branch} kept)`.
+- stderr: `{repo}: back to symlink (merged branch {branch} deleted)`,
+  `{repo}: back to symlink (branch {branch} kept)` or
+  `{repo}: back to symlink (branch {branch} kept on origin)`.
+
+#### Keeping the branch on origin
+
+`--skip-remote-delete` (on `reset-repo`, `reset`, `rm-repo` and `rm`) is for resetting while a
+PR is still open. rfleet never runs `git push origin --delete`, even with `--force`, and repos
+that are `unmerged-change-on-remote` pass the guard. `local-dirty` and
+`local-only-committed-changes` still need `--force`, because their work isn't on origin.
+
+For each branch left on origin, rfleet asks `gh` (from the mirror clone) and prints one line:
+
+| Situation | Line |
+|-----------|------|
+| Open PR, repo deletes branches on merge | `info: the branch {branch} will get auto-deleted after PR #{n} is merged` |
+| Open PR, no auto-delete (or that setting can't be read) | `warning: make sure the PR #{n} is merged and delete the branch {branch} during merge or later manually` |
+| No open PR | `warning: branch {branch} kept on origin with no open PR; delete it manually when you're done` |
+| `gh` missing, logged out, or not GitHub | `warning: couldn't check for a PR on {branch} ({reason}); make sure it gets merged and the branch deleted` |
+
+Nothing is printed when origin no longer has the branch. The checks are
+`gh pr list --head {branch} --state open` and
+`gh repo view --json deleteBranchOnMerge`. They never fail the command.
 
 ### `rfleet workspace reset`
 
 Turn every worktree repo back into a symlink
 
 ```
-rfleet workspace reset [--force]
+rfleet workspace reset [--force] [--skip-remote-delete]
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `--force` | Also reset worktrees with uncommitted or unmerged work (discards it) |
+| `--skip-remote-delete` | Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin |
 
 - Runs [`reset-repo`](#rfleet-workspace-reset-repo) on every worktree repo. The root repo is
   never touched.
 - Without `--force`, repos that aren't `clean-worktree` are skipped, not refused. The rest are
   still reset, and the exit code is `1` if any repo was skipped.
-- Each reset repo follows the `reset-repo` branch rules.
+- Each reset repo follows the `reset-repo` branch rules. With `--skip-remote-delete`,
+  `unmerged-change-on-remote` repos are reset instead of skipped.
 - stderr: one `reset-repo` line per reset repo, and
   `{repo}: left as worktree ({status}); pass --force to reset`.
 
@@ -637,12 +679,13 @@ rfleet workspace reset [--force]
 Delete this workspace
 
 ```
-rfleet workspace rm [--force]
+rfleet workspace rm [--force] [--skip-remote-delete]
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `--force` | Remove even if some repos have uncommitted or unmerged work (discards it) |
+| `--skip-remote-delete` | Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin |
 
 - Checks every repo first. Without `--force`, if any repo is not removable, nothing changes and
   the error lists each blocker: `repos with unmerged work: api (local-dirty); pass --force to discard`.
@@ -652,6 +695,8 @@ rfleet workspace rm [--force]
   is the workspace directory itself, along with its branch locally and on origin. A root with
   uncommitted files is `local-dirty`, so they are only lost with `--force`, after the warning.
 - With `--force`, the loss warning is printed for each repo that isn't removable.
+- With `--skip-remote-delete`, every branch (the root's too) is deleted locally only, and
+  `unmerged-change-on-remote` repos are removable.
 - Kept branches survive, as with `rm-repo`, and are listed as
   `{repo}: branch {branch} kept (unmerged work)`.
 - stderr: `removed workspace`, or

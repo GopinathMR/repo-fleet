@@ -88,3 +88,29 @@ pub(crate) fn each<F: FnMut(&str)>(
     }
     Ok(report)
 }
+
+/// Run another program (`gh`) in `dir` and return its trimmed stdout. A spawn failure or
+/// non-zero exit → `Err` with one line saying why, for a warning; never an [`Error`].
+pub(crate) fn tool(
+    program: &Path,
+    dir: &Path,
+    args: &[&str],
+) -> std::result::Result<String, String> {
+    log::debug!(target: "rfleet::git", "{} {} (in {})", program.display(), args.join(" "), dir.display());
+    let out = Command::new(program)
+        .current_dir(dir)
+        .args(args)
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|e| format!("{}: {e}", program.display()))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let line = stderr.lines().map(str::trim).find(|l| !l.is_empty());
+        Err(line.map_or_else(
+            || format!("{} exited with {}", program.display(), out.status),
+            str::to_string,
+        ))
+    }
+}

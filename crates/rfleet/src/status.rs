@@ -1,5 +1,7 @@
 use std::fmt;
 
+use crate::teardown::Remote;
+
 /// A workspace repo's status. See [`crate::Workspace::repo_state`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
@@ -24,6 +26,20 @@ impl Status {
     /// A worktree that can go back to a symlink without `--force`.
     pub fn resettable(self) -> bool {
         self == Status::CleanWorktree
+    }
+
+    /// [`Self::removable`], where [`Remote::Keep`] also admits work that is all on origin.
+    pub fn removable_with(self, remote: Remote) -> bool {
+        self.removable() || self.all_on_origin(remote)
+    }
+
+    /// [`Self::resettable`], where [`Remote::Keep`] also admits work that is all on origin.
+    pub fn resettable_with(self, remote: Remote) -> bool {
+        self.resettable() || self.all_on_origin(remote)
+    }
+
+    fn all_on_origin(self, remote: Remote) -> bool {
+        remote == Remote::Keep && self == Status::UnmergedChangeOnRemote
     }
 
     pub fn as_str(self) -> &'static str {

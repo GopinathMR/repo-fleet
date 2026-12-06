@@ -63,3 +63,13 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - Default worktree branch is one helper, `Workspace::default_branch`, shared by `edit`, `add-repo --edit`, `apply-template --edit`: display name slugged (lowercase ASCII alnum, other runs → `-`), else workspace name when unset/empty/fails `check_branch`. `edit` checks a kept `worktree_name` first. Root repo stays on `{workspace}`.
 - (0.3.5) `workspace init --ws-template=<repo>`: `Mirror::init_workspace_from` → shared `init_with(name, Option<MirrorRepo>)`; repo checked first via `cloned_repo` (also used by `set_workspace_template`); manifest never written. `mirror get-ws-template` → `{"ws-template": name|null}`, unset = empty stdout + stderr note, exit 0.
 - (0.3.6) `~`/`$VAR`/`${VAR}` expand (shellexpand) in `manifest_dir`, `workspace_base_dir`, `$RFLEET_MIRROR_DIR` — at use sites only (`config::expand`, `Mirror::open_from`); structs keep raw text so `save` round-trips. Unset → `Error::UnsetVar` naming origin. Tests needing a custom `$HOME`/env go in e2e (child env), not lib tests: in-process `set_var` races.
+- (fleet/cli 10) `--skip-remote-delete` on reset-repo/reset/rm-repo/rm = `teardown::Remote::Keep`, threaded
+  next to `Force` (independent: `--force --skip-remote-delete` is valid). Guards use
+  `Status::{resettable_with, removable_with}(remote)`: Keep also admits `UnmergedChangeOnRemote`.
+  `delete_branch(name, remote)` skips `push --delete` for Keep. Keep reset → `Reset::RemoteBranchKept`,
+  NOT `kept_branch` (user's call); resume = `edit --resume-remote-branch` (`workspace::Resume`), which
+  lets `add_worktree` base on `origin/{branch}` when only origin has it.
+- `pr.rs`: note for a kept remote branch. Pure `note_for(branch, PrFacts)` (unit table) +
+  `Mirror::remote_branch_note(repo, branch, gh: &Path)` (on Mirror because `rm` consumes the Workspace).
+  `gh` spawns via `git::tool` (git.rs stays the only spawner); gh failure → warning, never an Error.
+  Tests pass a fake `gh` script path (lib) or prepend its dir to the child's PATH (e2e).

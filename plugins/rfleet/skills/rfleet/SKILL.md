@@ -113,6 +113,21 @@ When the watch prints:
 When the user asks you to merge a PR for a managed repo, run the cleanup right after
 `gh pr merge` succeeds. Don't merge PRs unless asked.
 
+### Resetting while the PR is open
+
+When the user wants the repo back to a symlink before the PR merges (don't do this on your own;
+the watch above is the default):
+
+```sh
+rfleet workspace reset-repo <repo> --skip-remote-delete
+```
+
+It deletes the local branch, keeps `origin/<branch>` for the PR, and accepts
+`unmerged-change-on-remote` without `--force` (dirty or unpushed work is still refused). Relay
+the `info:` / `warning:` line it prints: it says whether GitHub will delete the branch on merge
+or the user must. To pick the branch up again for review changes:
+`rfleet workspace edit <repo> --worktree-name <branch> --resume-remote-branch`.
+
 ### Cleanup after a merge
 
 ```sh

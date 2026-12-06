@@ -4,7 +4,9 @@ mod common;
 use std::fs;
 
 use common::{commit_file, git, Fixture};
-use rfleet::{Error, Force, Mirror, Mode, RemoveWorkspace, RepoKind, Status, Workspace};
+use rfleet::{
+    Error, Force, Mirror, Mode, Remote, RemoveWorkspace, RepoKind, Resume, Status, Workspace,
+};
 
 /// Mirror with `ws-root` (the template repo), `api` and `web`.
 fn mirror(fx: &Fixture) -> Mirror {
@@ -118,16 +120,21 @@ fn root_is_refused_by_member_commands() {
         ws.add_repo("ws-root", Mode::Link, None),
         Err(Error::RootRepo(_))
     ));
-    assert!(matches!(ws.edit("ws-root", None), Err(Error::RootRepo(_))));
     assert!(matches!(
-        ws.remove_repo(&root, Force::Yes),
+        ws.edit("ws-root", None, Resume::No),
         Err(Error::RootRepo(_))
     ));
-    let err = ws.reset_repo(&root, Force::Yes).unwrap_err();
+    assert!(matches!(
+        ws.remove_repo(&root, Force::Yes, Remote::Delete),
+        Err(Error::RootRepo(_))
+    ));
+    let err = ws
+        .reset_repo(&root, Force::Yes, Remote::Delete)
+        .unwrap_err();
     assert!(err.to_string().contains("rfleet workspace rm"), "{err}");
 
     let states = ws.repo_states().unwrap();
-    let report = ws.reset(&states, Force::No).unwrap();
+    let report = ws.reset(&states, Force::No, Remote::Delete).unwrap();
     assert_eq!(report.reset, ["api"], "reset leaves the root alone");
     assert!(ws.dir().join(".git").is_file());
 }
@@ -142,7 +149,7 @@ fn rm_removes_members_then_root_and_its_branch() {
     let states = ws.repo_states().unwrap();
 
     assert_eq!(
-        ws.remove(&states, Force::No).unwrap(),
+        ws.remove(&states, Force::No, Remote::Delete).unwrap(),
         RemoveWorkspace::Removed
     );
     assert!(!dir.exists());
@@ -159,7 +166,7 @@ fn rm_is_refused_when_the_root_has_unmerged_work() {
     commit_file(ws.dir(), "MEMORY.md", "notes", "shared notes");
     let dir = ws.dir().to_path_buf();
     let states = ws.repo_states().unwrap();
-    let err = ws.remove(&states, Force::No).unwrap_err();
+    let err = ws.remove(&states, Force::No, Remote::Delete).unwrap_err();
     assert!(
         matches!(&err, Error::Unremovable(b) if b == &[("ws-root".to_string(), Status::LocalOnlyCommittedChanges)]),
         "{err}"
@@ -263,4 +270,27 @@ fn init_from_an_unknown_or_uncloned_repo_creates_nothing() {
         Err(Error::Invalid { .. })
     ));
     assert!(!dir.exists());
+}
+
+#[test]
+fn rm_keeping_remote_leaves_the_roots_pushed_branch_on_origin() {
+    let fx = Fixture::new();
+    let ws = setup(&fx);
+    commit_file(ws.dir(), "MEMORY.md", "notes", "shared notes");
+    let dir = ws.dir().to_path_buf();
+    git(&dir, &["push", "-q", "origin", "feat"]);
+    let states = ws.repo_states().unwrap();
+    assert_eq!(
+        states[0].status,
+        Status::UnmergedChangeOnRemote,
+        "root's PR is open"
+    );
+
+    assert_eq!(
+        ws.remove(&states, Force::No, Remote::Keep).unwrap(),
+        RemoveWorkspace::Removed
+    );
+    assert!(!has_branch(&fx.mirror_dir().join("ws-root"), "feat"));
+    let bare = fx.root().join("remotes/ws-root.git");
+    assert!(has_branch(&bare, "feat"), "origin branch kept");
 }
