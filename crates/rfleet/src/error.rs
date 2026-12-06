@@ -58,6 +58,8 @@ pub enum Error {
     Git { args: String, stderr: String },
     #[error("{}: {msg}", path.display())]
     Config { path: PathBuf, msg: String },
+    #[error("${var} is not set (in {origin})")]
+    UnsetVar { var: String, origin: String },
     #[error(transparent)]
     Io(#[from] std::io::Error),
 }

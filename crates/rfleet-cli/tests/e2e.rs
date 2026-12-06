@@ -953,3 +953,102 @@ fn workspace_init_with_ws_template() {
         .contains("nope"));
     assert!(!ws.parent().unwrap().join("x").exists());
 }
+
+/// rfleet with `$HOME` (and optionally `$RFLEET_MIRROR_DIR`) set, other vars passed through.
+fn rfleet_home(cwd: &Path, home: &Path, mirror_dir: Option<&str>, args: &[&str]) -> Output {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_rfleet"));
+    cmd.args(args)
+        .current_dir(cwd)
+        .env("PWD", cwd)
+        .env("HOME", home)
+        .env("RFLEET_EMPTY", "")
+        .env_remove("RFLEET_MIRROR_DIR");
+    if let Some(m) = mirror_dir {
+        cmd.env("RFLEET_MIRROR_DIR", m);
+    }
+    cmd.output().unwrap()
+}
+
+#[test]
+fn env_vars_and_tilde_expand_in_mirror_paths() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let mirror = home.join("mirror");
+    let m = mirror.to_str().unwrap();
+    let away = home.join("away");
+    fs::create_dir_all(&away).unwrap();
+    let run = |cwd: &Path, args: &[&str]| rfleet_home(cwd, home, None, args);
+    assert!(run(home, &["mirror", "init", m]).status.success());
+
+    // workspace_base_dir with $HOME; a rewrite of the manifest keeps the raw text.
+    let manifest = mirror.join(".rfleet/manifest.toml");
+    fs::write(&manifest, "[manifest]\nworkspace_base_dir = \"$HOME/ws\"\n").unwrap();
+    let url = remote(home, "api");
+    assert!(run(&mirror, &["mirror", "add-repo", &url]).status.success());
+    assert!(fs::read_to_string(&manifest)
+        .unwrap()
+        .contains("workspace_base_dir = \"$HOME/ws\""));
+    let init = run(&mirror, &["workspace", "init", "w"]);
+    let ws = home.join("ws/w");
+    assert_eq!(stdout(&init), ws.display().to_string(), "{}", stderr(&init));
+
+    // manifest_dir with ~, $HOME, ${HOME}; set-display-name keeps the raw text.
+    let ws_toml = ws.join(".rfleet/workspace.toml");
+    for raw in ["~/mirror", "$HOME/mirror", "${HOME}/mirror"] {
+        fs::write(
+            &ws_toml,
+            format!("[workspace]\nname = \"w\"\nmanifest_dir = \"{raw}\"\n"),
+        )
+        .unwrap();
+        let p = run(&ws, &["print", "mirror-path"]);
+        assert_eq!(stdout(&p), m, "{raw}: {}", stderr(&p));
+        assert!(run(&ws, &["workspace", "set-display-name", "x"])
+            .status
+            .success());
+        assert!(fs::read_to_string(&ws_toml)
+            .unwrap()
+            .contains(&format!("manifest_dir = \"{raw}\"")));
+    }
+
+    // Quoted ~ and $HOME in RFLEET_MIRROR_DIR.
+    for raw in ["~/mirror", "$HOME/mirror"] {
+        let p = rfleet_home(&away, home, Some(raw), &["print", "mirror-path"]);
+        assert_eq!(stdout(&p), m, "{raw}: {}", stderr(&p));
+    }
+
+    // Unset variables fail and name where they came from; empty ones expand to "".
+    let p = rfleet_home(&away, home, Some("$NOPE_RFLEET/m"), &["mirror", "ls"]);
+    assert_eq!(p.status.code(), Some(1));
+    assert!(stderr(&p).contains("$NOPE_RFLEET is not set (in $RFLEET_MIRROR_DIR)"));
+    let p = rfleet_home(
+        &away,
+        home,
+        Some(&format!("{m}$RFLEET_EMPTY")),
+        &["mirror", "ls"],
+    );
+    assert!(p.status.success(), "{}", stderr(&p));
+
+    fs::write(
+        &ws_toml,
+        "[workspace]\nname = \"w\"\nmanifest_dir = \"$NOPE_RFLEET/m\"\n",
+    )
+    .unwrap();
+    let p = run(&ws, &["workspace", "ls"]);
+    assert_eq!(p.status.code(), Some(1));
+    assert!(stderr(&p).contains(&format!(
+        "$NOPE_RFLEET is not set (in {})",
+        ws_toml.display()
+    )));
+
+    fs::write(
+        &manifest,
+        "[manifest]\nworkspace_base_dir = \"$NOPE_RFLEET/ws\"\n",
+    )
+    .unwrap();
+    let p = run(&mirror, &["mirror", "ls"]);
+    assert_eq!(p.status.code(), Some(1));
+    assert!(stderr(&p).contains(&format!(
+        "$NOPE_RFLEET is not set (in {})",
+        manifest.display()
+    )));
+}
