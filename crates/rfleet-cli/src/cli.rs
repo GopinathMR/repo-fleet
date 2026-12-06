@@ -123,6 +123,9 @@ pub enum WorkspaceCmd {
     Init {
         /// Workspace name; also the branch name for its worktrees
         name: String,
+        /// Create it from this mirror repo instead of the mirror's workspace template repo
+        #[arg(long, value_name = "REPO")]
+        ws_template: Option<String>,
     },
     /// Add a mirror repo to this workspace as a read-only symlink
     AddRepo {

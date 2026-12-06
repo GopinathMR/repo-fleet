@@ -368,15 +368,21 @@ Errors when nothing is found:
 Create a workspace under the mirror's workspace base dir
 
 ```
-rfleet workspace init <NAME>
+rfleet workspace init [OPTIONS] <NAME>
 ```
 
 | Argument / option | Description |
 |-------------------|-------------|
 | `<NAME>` | Workspace name; also the branch name for its worktrees |
+| `--ws-template <REPO>` | Create it from this mirror repo instead of the mirror's workspace template repo |
 
 - Creates `{workspace base dir}/{name}/.rfleet/workspace.toml`. Running it again on an existing
   workspace changes nothing.
+- `--ws-template` is optional. Without it, the mirror's workspace template repo is used (see
+  [`mirror get-ws-template`](#rfleet-mirror-get-ws-template)), or none. With it, `{REPO}` is
+  used for this workspace only, whether or not the mirror has a template; `manifest.toml` is not
+  changed. `{REPO}` must be in the manifest and cloned, else the command exits `1` before
+  anything else, even for an existing workspace, and creates nothing.
 - With a workspace template repo set, the directory is first created as a worktree of that
   repo, on branch `{name}` from `origin/{default branch}`. It is recorded as the first
   `[[repo]]` entry with `type = "root"`. rfleet adds `/.rfleet/` and, as members are added,

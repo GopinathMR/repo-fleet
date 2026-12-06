@@ -889,3 +889,42 @@ fn workspace_display_name() {
     assert_eq!(none.status.code(), Some(1));
     assert!(stderr(&none).contains("pass --workspace <name> to pick one"));
 }
+
+#[test]
+fn workspace_init_with_ws_template() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for name in ["ws-root", "other"] {
+        let url = remote(root, name);
+        assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+            .status
+            .success());
+    }
+
+    // Optional: without it, init is a plain workspace when the mirror has no template.
+    let plain = Path::new(&stdout(&rfleet(&mirror, &["workspace", "init", "plain"]))).to_path_buf();
+    assert_eq!(stdout(&rfleet(&plain, &["workspace", "ls"])), "");
+
+    let ws = rfleet(
+        &mirror,
+        &["workspace", "init", "--ws-template=other", "feat"],
+    );
+    assert!(ws.status.success(), "{}", stderr(&ws));
+    let ws = Path::new(&stdout(&ws)).to_path_buf();
+    assert_eq!(stdout(&rfleet(&ws, &["workspace", "ls"])), "other  root");
+
+    let unknown = rfleet(
+        &mirror,
+        &["--json", "workspace", "init", "--ws-template", "nope", "x"],
+    );
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(json_err(&unknown)["error"]
+        .as_str()
+        .unwrap()
+        .contains("nope"));
+    assert!(!ws.parent().unwrap().join("x").exists());
+}

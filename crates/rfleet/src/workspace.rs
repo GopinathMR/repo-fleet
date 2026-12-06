@@ -63,6 +63,19 @@ impl Mirror {
     /// [workspace template repo](Mirror::workspace_template), the directory is first created
     /// as a worktree of it on branch `{name}`.
     pub fn init_workspace(self, name: &str) -> Result<Init<Workspace>> {
+        let template = self.workspace_template().cloned();
+        self.init_with(name, template)
+    }
+
+    /// [`Mirror::init_workspace`] with `template` in place of the mirror's template repo,
+    /// for this workspace only; the manifest is untouched. `template` must be in the
+    /// manifest and cloned, checked before anything else.
+    pub fn init_workspace_from(self, name: &str, template: &str) -> Result<Init<Workspace>> {
+        let template = self.cloned_repo(template)?.clone();
+        self.init_with(name, Some(template))
+    }
+
+    fn init_with(self, name: &str, template: Option<MirrorRepo>) -> Result<Init<Workspace>> {
         check_name("workspace", name)?;
         let dir = self.workspace_base_dir().join(name);
         let mut file = WorkspaceFile {
@@ -73,8 +86,8 @@ impl Mirror {
             },
             repo: Vec::new(),
         };
-        let template = match self.workspace_template() {
-            Some(t) if !workspace_path(&dir).is_file() => t.clone(),
+        let template = match template {
+            Some(t) if !workspace_path(&dir).is_file() => t,
             _ => {
                 let created = config::create_new(&workspace_path(&dir), &file)?;
                 return Ok(Init::new(created, Workspace::load(dir, self)?));
