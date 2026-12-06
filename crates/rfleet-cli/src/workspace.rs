@@ -11,14 +11,17 @@ pub fn run(
     WorkspaceArgs { workspace, cmd }: WorkspaceArgs,
     json: bool,
 ) -> anyhow::Result<ExitCode> {
-    if let WorkspaceCmd::Init { name } = &cmd {
+    if let WorkspaceCmd::Init { name, ws_template } = &cmd {
         if workspace.is_some() {
             usage_error(
                 json,
                 "--workspace can't be used with `rfleet workspace init`",
             );
         }
-        let init = mirror()?.init_workspace(name)?;
+        let init = match ws_template {
+            Some(template) => mirror()?.init_workspace_from(name, template)?,
+            None => mirror()?.init_workspace(name)?,
+        };
         let verb = if init.created() {
             "created"
         } else {

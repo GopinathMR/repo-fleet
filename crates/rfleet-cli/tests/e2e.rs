@@ -889,3 +889,67 @@ fn workspace_display_name() {
     assert_eq!(none.status.code(), Some(1));
     assert!(stderr(&none).contains("pass --workspace <name> to pick one"));
 }
+
+#[test]
+fn workspace_init_with_ws_template() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let mirror = root.join("mirror");
+    assert!(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()])
+        .status
+        .success());
+    for name in ["ws-root", "other"] {
+        let url = remote(root, name);
+        assert!(rfleet(&mirror, &["mirror", "add-repo", &url])
+            .status
+            .success());
+    }
+
+    // No template set: get-ws-template is empty, and init without the flag is plain.
+    let get = rfleet(&mirror, &["mirror", "get-ws-template"]);
+    assert!(get.status.success());
+    assert_eq!(stdout(&get), "");
+    assert!(stderr(&get).contains("no workspace template repo set"));
+    assert_eq!(
+        json_out(&rfleet(&mirror, &["--json", "mirror", "get-ws-template"])),
+        serde_json::json!({ "ws-template": null })
+    );
+    let plain = Path::new(&stdout(&rfleet(&mirror, &["workspace", "init", "plain"]))).to_path_buf();
+    assert_eq!(stdout(&rfleet(&plain, &["workspace", "ls"])), "");
+
+    assert!(rfleet(&mirror, &["mirror", "set-ws-template", "ws-root"])
+        .status
+        .success());
+    assert_eq!(
+        stdout(&rfleet(&mirror, &["mirror", "get-ws-template"])),
+        "ws-root"
+    );
+    assert_eq!(
+        json_out(&rfleet(&mirror, &["--json", "mirror", "get-ws-template"])),
+        serde_json::json!({ "ws-template": "ws-root" })
+    );
+
+    let ws = rfleet(
+        &mirror,
+        &["workspace", "init", "--ws-template=other", "feat"],
+    );
+    assert!(ws.status.success(), "{}", stderr(&ws));
+    let ws = Path::new(&stdout(&ws)).to_path_buf();
+    assert_eq!(stdout(&rfleet(&ws, &["workspace", "ls"])), "other  root");
+    // The override didn't change the mirror's setting.
+    assert_eq!(
+        stdout(&rfleet(&mirror, &["mirror", "get-ws-template"])),
+        "ws-root"
+    );
+
+    let unknown = rfleet(
+        &mirror,
+        &["--json", "workspace", "init", "--ws-template", "nope", "x"],
+    );
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(json_err(&unknown)["error"]
+        .as_str()
+        .unwrap()
+        .contains("nope"));
+    assert!(!ws.parent().unwrap().join("x").exists());
+}

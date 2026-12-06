@@ -203,3 +203,64 @@ fn without_a_template_repo_init_is_a_plain_dir() {
     assert_eq!(ws.root(), None);
     assert!(!ws.dir().join(".git").exists());
 }
+
+#[test]
+fn init_from_another_repo_roots_on_it_and_leaves_the_manifest() {
+    let fx = Fixture::new();
+    let m = mirror(&fx);
+    let manifest = fx.mirror_dir().join(".rfleet/manifest.toml");
+    let before = fs::read_to_string(&manifest).unwrap();
+
+    let ws = m
+        .clone()
+        .init_workspace_from("feat", "api")
+        .unwrap()
+        .into_inner();
+    assert_eq!(ws.root(), Some("api"));
+    assert_eq!(git(ws.dir(), &["branch", "--show-current"]), "feat");
+    assert_eq!(fs::read_to_string(&manifest).unwrap(), before);
+    assert_eq!(
+        Mirror::open(fx.mirror_dir())
+            .unwrap()
+            .workspace_template()
+            .map(|r| r.name.as_str()),
+        Some("ws-root")
+    );
+
+    // Existing workspace: a no-op, still validated first.
+    assert!(!m
+        .clone()
+        .init_workspace_from("feat", "web")
+        .unwrap()
+        .created());
+    assert!(matches!(
+        m.clone().init_workspace_from("feat", "nope"),
+        Err(Error::UnknownRepo(_))
+    ));
+}
+
+#[test]
+fn init_from_works_without_a_mirror_template() {
+    let fx = Fixture::new();
+    let mut m = Mirror::init(fx.mirror_dir()).unwrap().into_inner();
+    m.add_repo(&fx.remote("api")).unwrap();
+    let ws = m.init_workspace_from("feat", "api").unwrap().into_inner();
+    assert_eq!(ws.root(), Some("api"));
+}
+
+#[test]
+fn init_from_an_unknown_or_uncloned_repo_creates_nothing() {
+    let fx = Fixture::new();
+    let m = mirror(&fx);
+    let dir = m.workspace_base_dir().join("feat");
+    assert!(matches!(
+        m.clone().init_workspace_from("feat", "nope"),
+        Err(Error::UnknownRepo(_))
+    ));
+    fs::remove_dir_all(fx.mirror_dir().join("web")).unwrap(); // in the manifest, clone gone
+    assert!(matches!(
+        m.clone().init_workspace_from("feat", "web"),
+        Err(Error::Invalid { .. })
+    ));
+    assert!(!dir.exists());
+}

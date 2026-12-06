@@ -117,6 +117,17 @@ pub fn run(MirrorArgs { repo, cmd }: MirrorArgs, json: bool) -> anyhow::Result<E
                 print_table(&rows);
             }
         }
+        MirrorCmd::GetWsTemplate => {
+            let mirror = mirror()?;
+            let template = mirror.workspace_template().map(|r| r.name.as_str());
+            if json {
+                emit(json!({ "ws-template": template }));
+            } else if let Some(name) = template {
+                println!("{name}");
+            } else {
+                eprintln!("no workspace template repo set");
+            }
+        }
         MirrorCmd::SetWsTemplate { repo } => {
             mirror()?.set_workspace_template(&repo)?;
             eprintln!("{repo}: new workspaces will be worktrees of this repo");
