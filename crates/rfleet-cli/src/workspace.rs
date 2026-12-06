@@ -1,6 +1,11 @@
 use std::process::ExitCode;
 
-use rfleet::{Added, Force, Mode, RemoveWorkspace, RepoKind, RepoState, Reset, Workspace};
+use std::path::Path;
+
+use rfleet::{
+    Added, Force, Mirror, Mode, Note, Remote, RemoveWorkspace, RepoKind, RepoState, Reset, Resume,
+    Workspace,
+};
 
 use serde_json::json;
 
@@ -62,8 +67,14 @@ pub fn run(
         WorkspaceCmd::Edit {
             repo,
             worktree_name,
+            resume_remote_branch,
         } => {
-            let added = ws.edit(&repo, worktree_name.as_deref())?;
+            let resume = if resume_remote_branch {
+                Resume::Yes
+            } else {
+                Resume::No
+            };
+            let added = ws.edit(&repo, worktree_name.as_deref(), resume)?;
             let result = report(&ws, &repo, added);
             if json {
                 emit(result);
@@ -143,9 +154,11 @@ pub fn run(
             repo,
             force,
             dry_run,
+            skip_remote_delete,
         } => {
+            let remote = remote_of(skip_remote_delete);
             let state = ws.repo_state(&repo)?;
-            let removable = state.status.removable();
+            let removable = state.status.removable_with(remote);
             if dry_run {
                 if json {
                     emit(
@@ -159,51 +172,70 @@ pub fn run(
             if force && !removable {
                 warn_losses(&state);
             }
-            ws.remove_repo(&state, force_of(force))
+            ws.remove_repo(&state, force_of(force), remote)
                 .map_err(|e| blocked(e, [&state]))?;
             note_kept(&state);
             eprintln!("removed {repo}");
+            let notes = remote_notes(ws.mirror(), remote, [&state]);
             if json {
                 let mut v = json!({ "repo": repo, "removed": true });
                 if state.kept_branch {
                     v["kept_branch"] = state.branch.as_str().into();
                 }
+                add_notes(&mut v, &notes);
                 emit(v);
             }
         }
-        WorkspaceCmd::ResetRepo { repo, force } => {
+        WorkspaceCmd::ResetRepo {
+            repo,
+            force,
+            skip_remote_delete,
+        } => {
+            let remote = remote_of(skip_remote_delete);
             let state = ws.repo_state(&repo)?;
-            if force && !state.status.resettable() {
+            if force && !state.status.resettable_with(remote) {
                 warn_losses(&state);
             }
             let reset = ws
-                .reset_repo(&state, force_of(force))
+                .reset_repo(&state, force_of(force), remote)
                 .map_err(|e| blocked(e, [&state]))?;
             if reset != Reset::Unchanged {
                 eprintln!("{repo}: {}", reset_msg(&state.branch, reset));
             }
+            let notes = reset_notes(ws.mirror(), &state, reset);
             if json {
-                emit(reset_json(&state, reset));
+                let mut v = reset_json(&state, reset);
+                add_notes(&mut v, &notes);
+                emit(v);
             }
         }
-        WorkspaceCmd::Reset { force } => {
+        WorkspaceCmd::Reset {
+            force,
+            skip_remote_delete,
+        } => {
+            let remote = remote_of(skip_remote_delete);
             let states = ws.repo_states()?;
             if force {
                 states
                     .iter()
-                    .filter(|s| s.kind == RepoKind::Worktree && !s.status.resettable())
+                    .filter(|s| s.kind == RepoKind::Worktree && !s.status.resettable_with(remote))
                     .for_each(warn_losses);
             }
-            let report = ws.reset(&states, force_of(force))?;
+            let report = ws.reset(&states, force_of(force), remote)?;
             let mut done = vec![];
             for state in states.iter().filter(|s| report.reset.contains(&s.name)) {
                 let reset = if report.kept.contains(&state.name) {
                     Reset::BranchKept
+                } else if report.remote_kept.contains(&state.name) {
+                    Reset::RemoteBranchKept
                 } else {
                     Reset::BranchDeleted
                 };
                 eprintln!("{}: {}", state.name, reset_msg(&state.branch, reset));
-                done.push(reset_json(state, reset));
+                let notes = reset_notes(ws.mirror(), state, reset);
+                let mut v = reset_json(state, reset);
+                add_notes(&mut v, &notes);
+                done.push(v);
             }
             for (name, status) in &report.skipped {
                 eprintln!("{name}: left as worktree ({status}); pass --force to reset");
@@ -217,19 +249,25 @@ pub fn run(
             }
             return Ok(exit(report.skipped.is_empty()));
         }
-        WorkspaceCmd::Rm { force } => {
+        WorkspaceCmd::Rm {
+            force,
+            skip_remote_delete,
+        } => {
+            let remote = remote_of(skip_remote_delete);
             let states = ws.repo_states()?;
             if force {
                 states
                     .iter()
-                    .filter(|s| !s.status.removable())
+                    .filter(|s| !s.status.removable_with(remote))
                     .for_each(warn_losses);
             }
             let kept: Vec<_> = states.iter().filter(|s| s.kept_branch).collect();
-            let unremovable = states.iter().filter(|s| !s.status.removable());
+            let unremovable = states.iter().filter(|s| !s.status.removable_with(remote));
+            let mirror = ws.mirror().clone();
             let removed = ws
-                .remove(&states, force_of(force))
+                .remove(&states, force_of(force), remote)
                 .map_err(|e| blocked(e, unremovable))?;
+            let notes = remote_notes(&mirror, remote, &states);
             let mut v = json!({ "removed": true });
             match removed {
                 RemoveWorkspace::Removed => eprintln!("removed workspace"),
@@ -243,6 +281,7 @@ pub fn run(
             }
             v["kept_branches"] = kept.iter().map(|s| s.name.as_str()).collect();
             kept.into_iter().for_each(note_kept);
+            add_notes(&mut v, &notes);
             if json {
                 emit(v);
             }
@@ -309,6 +348,7 @@ fn reset_json(state: &RepoState, reset: Reset) -> serde_json::Value {
     let result = match reset {
         Reset::BranchDeleted => "branch-deleted",
         Reset::BranchKept => "branch-kept",
+        Reset::RemoteBranchKept => "remote-branch-kept",
         Reset::Unchanged => "unchanged",
     };
     json!({ "repo": state.name, "result": result, "branch": state.branch })
@@ -317,6 +357,7 @@ fn reset_json(state: &RepoState, reset: Reset) -> serde_json::Value {
 fn reset_msg(branch: &str, reset: Reset) -> String {
     match reset {
         Reset::BranchKept => format!("back to symlink (branch {branch} kept)"),
+        Reset::RemoteBranchKept => format!("back to symlink (branch {branch} kept on origin)"),
         _ => format!("back to symlink (merged branch {branch} deleted)"),
     }
 }
@@ -337,6 +378,60 @@ fn exit(ok: bool) -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn remote_of(skip_remote_delete: bool) -> Remote {
+    if skip_remote_delete {
+        Remote::Keep
+    } else {
+        Remote::Delete
+    }
+}
+
+/// `gh` from PATH; the PR check degrades to a warning when it's missing.
+const GH: &str = "gh";
+
+/// Print and return the note for each worktree (or root) branch that teardown left on origin.
+fn remote_notes<'a>(
+    mirror: &Mirror,
+    remote: Remote,
+    states: impl IntoIterator<Item = &'a RepoState>,
+) -> Vec<(String, Note)> {
+    if remote == Remote::Delete {
+        return vec![];
+    }
+    states
+        .into_iter()
+        .filter(|s| s.kind != RepoKind::Symlink)
+        .filter_map(|s| {
+            let note = mirror.remote_branch_note(&s.name, &s.branch, Path::new(GH))?;
+            eprintln!("{}: {}", note.level.as_str(), note.message);
+            Some((s.name.clone(), note))
+        })
+        .collect()
+}
+
+/// [`remote_notes`] for one reset: only a branch dropped locally and kept on origin gets one.
+fn reset_notes(mirror: &Mirror, state: &RepoState, reset: Reset) -> Vec<(String, Note)> {
+    if reset == Reset::RemoteBranchKept {
+        remote_notes(mirror, Remote::Keep, [state])
+    } else {
+        vec![]
+    }
+}
+
+/// Add `"notes"` to a JSON result, only when there are any, so the shape is unchanged without
+/// `--skip-remote-delete`.
+fn add_notes(v: &mut serde_json::Value, notes: &[(String, Note)]) {
+    if notes.is_empty() {
+        return;
+    }
+    v["notes"] = notes
+        .iter()
+        .map(|(repo, n)| {
+            json!({ "repo": repo, "level": n.level.as_str(), "message": n.message, "pr": n.pr })
+        })
+        .collect();
 }
 
 fn force_of(force: bool) -> Force {

@@ -45,6 +45,14 @@ fn completion_zsh_prints_script_with_every_workspace_subcommand() {
     }
     assert!(script.contains("--ws-template=[Create it from this mirror repo"));
     assert!(script.contains("--clear[Remove the display name"));
+    assert_eq!(
+        script
+            .matches("--skip-remote-delete[Delete the branch locally")
+            .count(),
+        4,
+        "reset-repo, reset, rm-repo, rm"
+    );
+    assert!(script.contains("--resume-remote-branch[Start from origin"));
     // --workspace on print workspace-name and workspace-path
     assert_eq!(
         script.matches("'--workspace=[Print this workspace").count(),

@@ -3,7 +3,7 @@ mod common;
 use std::fs;
 
 use common::{git, Fixture};
-use rfleet::{Added, Error, Mirror, Mode, RepoKind, Workspace};
+use rfleet::{Added, Error, Mirror, Mode, RepoKind, Resume, Workspace};
 
 /// Mirror with repos `api` and `web`.
 fn mirror(fx: &Fixture) -> Mirror {
@@ -104,7 +104,7 @@ fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
     let mut ws = workspace(&fx, "feat");
     ws.add_repo("api", Mode::Link, None).unwrap();
 
-    assert_eq!(ws.edit("api", None).unwrap(), Added::Worktree);
+    assert_eq!(ws.edit("api", None, Resume::No).unwrap(), Added::Worktree);
     let path = ws.dir().join("api");
     assert!(!path.is_symlink());
     assert_eq!(git(&path, &["branch", "--show-current"]), "feat");
@@ -113,7 +113,10 @@ fn edit_replaces_symlink_with_worktree_on_workspace_branch() {
         RepoKind::Worktree
     );
 
-    assert_eq!(ws.edit("api", None).unwrap(), Added::AlreadyPresent);
+    assert_eq!(
+        ws.edit("api", None, Resume::No).unwrap(),
+        Added::AlreadyPresent
+    );
 }
 
 #[test]
@@ -124,7 +127,7 @@ fn edit_refuses_a_stale_branch_locally_or_on_origin() {
     let clone = fx.mirror_dir().join("api");
 
     git(&clone, &["branch", "feat"]);
-    let err = ws.edit("api", None).unwrap_err();
+    let err = ws.edit("api", None, Resume::No).unwrap_err();
     assert!(
         matches!(
             &err,
@@ -144,7 +147,7 @@ fn edit_refuses_a_stale_branch_locally_or_on_origin() {
     git(&clone, &["push", "-q", "origin", "feat"]);
     git(&clone, &["branch", "-D", "feat"]);
     assert!(matches!(
-        ws.edit("api", None),
+        ws.edit("api", None, Resume::No),
         Err(Error::BranchExists {
             where_: "on origin",
             ..
@@ -186,7 +189,10 @@ fn workspace_named_like_default_branch_cannot_edit() {
     let fx = Fixture::new();
     let mut ws = workspace(&fx, "main");
     ws.add_repo("api", Mode::Link, None).unwrap();
-    assert!(matches!(ws.edit("api", None), Err(Error::Invalid { .. })));
+    assert!(matches!(
+        ws.edit("api", None, Resume::No),
+        Err(Error::Invalid { .. })
+    ));
     assert!(ws.dir().join("api").is_symlink(), "symlink restored");
     assert_eq!(kind(&ws, "api"), RepoKind::Symlink);
 }

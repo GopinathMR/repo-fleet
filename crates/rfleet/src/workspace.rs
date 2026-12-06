@@ -31,6 +31,13 @@ pub enum Mode {
     Edit,
 }
 
+/// Whether [`Workspace::edit`] may start from a branch that exists only on origin.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resume {
+    No,
+    Yes,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Added {
     Linked,
@@ -107,7 +114,7 @@ impl Mirror {
             mirror: self,
             file,
         };
-        ws.add_worktree(&template, name, false)?;
+        ws.add_worktree(&template, name, false, Resume::No)?;
         let src = ws.mirror.repo_dir(&template.name);
         let done = config::create_new(&workspace_path(&ws.dir), &ws.file)
             .and_then(|_| exclude(&src, "/.rfleet/"));
@@ -316,7 +323,7 @@ impl Workspace {
             }
             Mode::Edit => {
                 let branch = worktree_name.map_or_else(|| self.default_branch(&repo), Into::into);
-                self.add_worktree(&repo, &branch, false)?;
+                self.add_worktree(&repo, &branch, false, Resume::No)?;
                 self.set_entry(entry(name, RepoKind::Worktree, Some(branch)))?;
                 Ok(Added::Worktree)
             }
@@ -325,8 +332,15 @@ impl Workspace {
 
     /// Replace a repo's symlink with a worktree on branch `worktree_name`, default the
     /// branch a forced reset kept, else [`Workspace::default_branch`]. The kept branch is resumed only
-    /// under its own name. Already a worktree → [`Added::AlreadyPresent`].
-    pub fn edit(&mut self, name: &str, worktree_name: Option<&str>) -> Result<Added> {
+    /// under its own name. [`Resume::Yes`] starts from `origin/{branch}` when that exists (a
+    /// branch kept on origin by `--skip-remote-delete`). Already a worktree →
+    /// [`Added::AlreadyPresent`].
+    pub fn edit(
+        &mut self,
+        name: &str,
+        worktree_name: Option<&str>,
+        resume: Resume,
+    ) -> Result<Added> {
         let entry = self.entry(name)?;
         match entry.kind {
             RepoKind::Worktree => return Ok(Added::AlreadyPresent),
@@ -351,7 +365,7 @@ impl Workspace {
         if path.is_symlink() {
             fs::remove_file(&path)?;
         }
-        if let Err(e) = self.add_worktree(&repo, &branch, kept) {
+        if let Err(e) = self.add_worktree(&repo, &branch, kept, resume) {
             let _ = self.link(name); // put the read-only view back
             return Err(e);
         }
@@ -404,8 +418,15 @@ impl Workspace {
     }
 
     /// Create the worktree on `branch`. A branch that already exists (locally or on origin)
-    /// is refused unless `kept` says this workspace's forced reset left it.
-    fn add_worktree(&self, repo: &MirrorRepo, branch: &str, kept: bool) -> Result<()> {
+    /// is refused unless `kept` says this workspace's forced reset left it. [`Resume::Yes`]
+    /// also accepts one that exists only on origin, and starts from it.
+    fn add_worktree(
+        &self,
+        repo: &MirrorRepo,
+        branch: &str,
+        kept: bool,
+        resume: Resume,
+    ) -> Result<()> {
         self.check_branch(repo, branch)?;
         let src = self.mirror.repo_dir(&repo.name);
         let path = self.repo_path(&repo.name);
@@ -416,6 +437,7 @@ impl Workspace {
         let base = match (local, remote, kept) {
             (true, _, true) => return git::run(&src, &["worktree", "add", path, branch]).map(drop),
             (false, true, true) => format!("origin/{branch}"),
+            (false, true, false) if resume == Resume::Yes => format!("origin/{branch}"),
             (false, false, _) => format!("origin/{}", repo.default_branch),
             (true, true, false) => return Err(exists(repo, branch, "locally and on origin")),
             (true, false, false) => return Err(exists(repo, branch, "locally")),

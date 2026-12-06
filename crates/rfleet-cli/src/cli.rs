@@ -147,6 +147,9 @@ pub enum WorkspaceCmd {
         /// Branch for the worktree instead of the display name
         #[arg(long, value_name = "NAME")]
         worktree_name: Option<String>,
+        /// Start from origin/<branch> if it exists (a branch kept by --skip-remote-delete)
+        #[arg(long)]
+        resume_remote_branch: bool,
     },
     /// Add every repo in a template
     ApplyTemplate {
@@ -177,6 +180,9 @@ pub enum WorkspaceCmd {
         /// Only print the status; change nothing
         #[arg(long)]
         dry_run: bool,
+        /// Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin
+        #[arg(long)]
+        skip_remote_delete: bool,
     },
     /// Turn a worktree repo back into a symlink (deletes its branch once merged)
     ResetRepo {
@@ -185,18 +191,27 @@ pub enum WorkspaceCmd {
         /// Reset even if it has uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
+        /// Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin
+        #[arg(long)]
+        skip_remote_delete: bool,
     },
     /// Turn every worktree repo back into a symlink
     Reset {
         /// Also reset worktrees with uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
+        /// Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin
+        #[arg(long)]
+        skip_remote_delete: bool,
     },
     /// Delete this workspace
     Rm {
         /// Remove even if some repos have uncommitted or unmerged work (discards it)
         #[arg(long)]
         force: bool,
+        /// Delete the branch locally but keep it on origin (e.g. an open PR); also allows repos whose work is all on origin
+        #[arg(long)]
+        skip_remote_delete: bool,
     },
     /// Run a git command in each worktree repo
     Git {

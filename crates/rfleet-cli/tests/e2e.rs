@@ -1052,3 +1052,131 @@ fn env_vars_and_tilde_expand_in_mirror_paths() {
         manifest.display()
     )));
 }
+
+/// `rfleet` with a fake `gh` first on PATH.
+fn rfleet_gh(cwd: &Path, gh_dir: &Path, args: &[&str]) -> Output {
+    let path = format!("{}:{}", gh_dir.display(), std::env::var("PATH").unwrap());
+    Command::new(env!("CARGO_BIN_EXE_rfleet"))
+        .args(args)
+        .current_dir(cwd)
+        .env("PWD", cwd)
+        .env("PATH", path)
+        .env_remove("RFLEET_MIRROR_DIR")
+        .output()
+        .unwrap()
+}
+
+/// A directory holding a `gh` script with `body`.
+fn fake_gh_dir(root: &Path, name: &str, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = root.join(name);
+    fs::create_dir_all(&dir).unwrap();
+    let gh = dir.join("gh");
+    fs::write(&gh, format!("#!/bin/sh\n{body}\n")).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    dir
+}
+
+#[test]
+fn skip_remote_delete_keeps_an_open_pr_branch_and_resumes_it() {
+    use serde_json::json;
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let api = remote(root, "api");
+    let mirror = root.join("mirror");
+    let ws = root.join("dev-sandbox/workspaces/w");
+    let ok = |o: Output| {
+        assert!(o.status.success(), "{}", stderr(&o));
+        o
+    };
+    ok(rfleet(root, &["mirror", "init", mirror.to_str().unwrap()]));
+    ok(rfleet(&mirror, &["mirror", "add-repo", &api]));
+    ok(rfleet(&mirror, &["workspace", "init", "w"]));
+    ok(rfleet(&ws, &["workspace", "add-repo", "api", "--edit"]));
+    fs::write(ws.join("api/f.txt"), "1\n").unwrap();
+    git(&ws.join("api"), &["add", "."]);
+    git(&ws.join("api"), &["commit", "-qm", "work"]);
+    git(&ws.join("api"), &["push", "-q", "origin", "w"]);
+    let pr_open = fake_gh_dir(
+        root,
+        "gh-open",
+        "case \"$1\" in pr) echo 42 ;; repo) echo false ;; esac",
+    );
+
+    let dry = rfleet(
+        &ws,
+        &[
+            "workspace",
+            "rm-repo",
+            "api",
+            "--dry-run",
+            "--skip-remote-delete",
+            "--json",
+        ],
+    );
+    assert_eq!(dry.status.code(), Some(0));
+    assert_eq!(json_out(&dry)["removable"], true);
+
+    let o = ok(rfleet_gh(
+        &ws,
+        &pr_open,
+        &[
+            "workspace",
+            "reset-repo",
+            "api",
+            "--skip-remote-delete",
+            "--json",
+        ],
+    ));
+    let msg =
+        "make sure the PR #42 is merged and delete the branch w during merge or later manually";
+    assert_eq!(
+        json_out(&o),
+        json!({"repo": "api", "result": "remote-branch-kept", "branch": "w",
+               "notes": [{"repo": "api", "level": "warning", "message": msg, "pr": 42}]})
+    );
+    let err = stderr(&o);
+    assert!(
+        err.contains("api: back to symlink (branch w kept on origin)"),
+        "{err}"
+    );
+    assert!(err.contains(&format!("warning: {msg}")), "{err}");
+
+    // Plain edit refuses the branch on origin; --resume-remote-branch picks it up.
+    let o = rfleet(&ws, &["workspace", "edit", "api"]);
+    assert!(!o.status.success());
+    assert!(
+        stderr(&o).contains("already exists on origin"),
+        "{}",
+        stderr(&o)
+    );
+    let o = ok(rfleet(
+        &ws,
+        &[
+            "workspace",
+            "edit",
+            "api",
+            "--resume-remote-branch",
+            "--json",
+        ],
+    ));
+    assert_eq!(
+        json_out(&o),
+        json!({"repo": "api", "result": "worktree", "branch": "w"})
+    );
+    assert!(ws.join("api/f.txt").exists());
+
+    // gh failing: the reset still happens, with a warning.
+    let gh_fails = fake_gh_dir(root, "gh-fail", "echo 'not logged in' >&2; exit 4");
+    let o = ok(rfleet_gh(
+        &ws,
+        &gh_fails,
+        &["workspace", "reset", "--skip-remote-delete", "--json"],
+    ));
+    let out = json_out(&o);
+    assert_eq!(out["reset"][0]["result"], "remote-branch-kept");
+    assert_eq!(
+        out["reset"][0]["notes"][0]["message"],
+        "couldn't check for a PR on w (not logged in); make sure it gets merged and the branch deleted"
+    );
+}

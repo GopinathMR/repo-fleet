@@ -50,6 +50,12 @@ If a branch named after the workspace already exists, `rfleet` refuses to build 
 than pick up stale work. The one exception is a branch the same workspace kept with
 `reset-repo --force`; `edit` resumes that branch.
 
+Done before the PR merges? `reset-repo --skip-remote-delete` (also on `reset`, `rm-repo`, `rm`)
+deletes the branch locally but leaves it on origin, and allows a pushed, unmerged branch without
+`--force`. It asks `gh` whether a PR is open and whether GitHub will delete the branch on merge,
+and warns when you'll have to delete it yourself. `edit --resume-remote-branch` picks the branch
+up again if a reviewer asks for changes.
+
 ## How it fits together
 
 ```
@@ -127,7 +133,7 @@ any other directory, set `RFLEET_MIRROR_DIR` to the mirror and pick a workspace 
 | `clean` | Symlink | yes | n/a |
 | `local-dirty` | Uncommitted or untracked changes | needs `--force` | needs `--force` |
 | `clean-worktree` | Everything is merged into the default branch, including squash merges | yes | yes |
-| `unmerged-change-on-remote` | Pushed to its branch on origin, not merged yet | needs `--force` | needs `--force` |
+| `unmerged-change-on-remote` | Pushed to its branch on origin, not merged yet | needs `--force` or `--skip-remote-delete` | needs `--force` or `--skip-remote-delete` |
 | `local-only-committed-changes` | Commits that exist only locally | needs `--force` | needs `--force` |
 
 A root repo follows the worktree rules, but only `workspace rm` removes it; `rm-repo`,
@@ -146,11 +152,12 @@ rfleet mirror     init [dir] [--scan-dir dir] | add-repo <owner/name|url> | ls [
                   [--repo <repo>] git <args>... | workspaces | set-ws-template <repo>
 rfleet template   init <name> | add-repo <template> <repo> | ls | describe <name>
 rfleet workspace  init <name> | add-repo <repo> [--edit [--worktree-name n]]
-                  edit <repo> [--worktree-name n]
+                  edit <repo> [--worktree-name n] [--resume-remote-branch]
                   apply-template <name> | status-repo <repo> | ls [-l]
                   git [--include-links] <args>...
-                  rm-repo <repo> [--force|--dry-run] | reset-repo <repo> [--force]
-                  reset [--force] | rm [--force]
+                  rm-repo <repo> [--force|--dry-run] [--skip-remote-delete]
+                  reset-repo <repo> [--force] [--skip-remote-delete]
+                  reset [--force] [--skip-remote-delete] | rm [--force] [--skip-remote-delete]
 rfleet completion zsh
 rfleet hook pre-tool-use | session-start   # for the Claude Code plugin; event JSON on stdin
 ```
