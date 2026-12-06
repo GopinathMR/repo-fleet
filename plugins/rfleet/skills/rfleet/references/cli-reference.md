@@ -38,7 +38,7 @@ rfleet [--verbose[=true|false]] [--json] <command> <subcommand> [args]
 | workspace | `{workspace base dir}/{name}`, with `.rfleet/workspace.toml`. One per feature or task. |
 | symlink repo | A workspace entry that links to the mirror clone. Read-only context, nothing copied. |
 | worktree repo | A workspace entry that is a `git worktree` of the mirror clone, on a branch named after the workspace. |
-| worktree name | The branch of a worktree repo, written `{branch}` below: `worktree_name` on its `[[repo]]` entry in `workspace.toml`. Defaults to the workspace name; `--worktree-name` on `workspace edit` or `workspace add-repo --edit` picks another. |
+| worktree name | The branch of a worktree repo, written `{branch}` below: `worktree_name` on its `[[repo]]` entry in `workspace.toml`. Defaults to the display name converted to a branch name (`Sol → rfleet` → `sol-rfleet`), else the workspace name; `--worktree-name` on `workspace edit` or `workspace add-repo --edit` picks another. |
 | template | A named list of mirror repos, at `.rfleet/templates/{name}.toml`, to add to a workspace in one step. |
 | workspace template repo | The one mirror repo (set with `mirror set-ws-template`) that new workspaces are created from. Use it for shared files at the workspace root, such as `CLAUDE.md`, `MEMORY.md` or agent hooks. |
 | root repo | In a workspace made from the template repo, the workspace directory itself: a worktree of that repo on branch `{workspace}`, listed with type `root`. |
@@ -401,10 +401,11 @@ rfleet workspace add-repo [OPTIONS] <REPO>
 |-------------------|-------------|
 | `<REPO>` | Repo name in the mirror |
 | `--edit` | Create a worktree instead of a symlink |
-| `--worktree-name <NAME>` | Branch for the worktree instead of the workspace name (needs --edit) |
+| `--worktree-name <NAME>` | Branch for the worktree instead of the display name (needs --edit) |
 
 - Without `--edit`, `{workspace}/{repo}` becomes a symlink to the mirror clone. With `--edit`,
-  it becomes a worktree on `{branch}` (`--worktree-name`, else the workspace name), created and
+  it becomes a worktree on `{branch}` (`--worktree-name`, else the default described under
+  [`workspace edit`](#rfleet-workspace-edit)), created and
   checked exactly as [`workspace edit`](#rfleet-workspace-edit) does, and `worktree_name` is
   saved on its entry.
 - `--worktree-name` without `--edit` is a usage error (exit `2`).
@@ -416,7 +417,7 @@ rfleet workspace add-repo [OPTIONS] <REPO>
 
 ### `rfleet workspace edit`
 
-Replace a repo's symlink with a worktree on a branch named after the workspace
+Replace a repo's symlink with a worktree on a branch named after the workspace's display name
 
 ```
 rfleet workspace edit [OPTIONS] <REPO>
@@ -425,10 +426,14 @@ rfleet workspace edit [OPTIONS] <REPO>
 | Argument / option | Description |
 |-------------------|-------------|
 | `<REPO>` | Repo name in this workspace |
-| `--worktree-name <NAME>` | Branch for the worktree instead of the workspace name |
+| `--worktree-name <NAME>` | Branch for the worktree instead of the display name |
 
 - The branch `{branch}` is `--worktree-name` if given. Otherwise it is the repo's stored
-  `worktree_name` (set when a forced `reset-repo` kept a branch), else the workspace name.
+  `worktree_name` (set when a forced `reset-repo` kept a branch), else the workspace's display
+  name (`set-display-name`) converted to a branch name: lowercased, and every run of characters
+  other than ASCII letters and digits turned into one `-` (`Login Fix!` → `login-fix`). If no
+  display name is set, or the converted name is empty or the repo's default branch, it is the
+  workspace name. `add-repo --edit` and `apply-template --edit` use the same default.
 - The chosen name is saved as `worktree_name = "{branch}"` on the repo's `[[repo]]` entry in
   `workspace.toml`. Status checks and teardown use that branch.
 - Fetches `origin` with `--prune`, so a branch GitHub deleted after a merge no longer counts.

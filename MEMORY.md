@@ -60,3 +60,4 @@ Repo-specific facts. One per line, terse. Spec + design: `specs/fleet/cli/01.ini
 - `rfleet hook pre-tool-use` (`crates/rfleet-cli/src/hook.rs`) uses `Workspace::discover(file)`
   + `symlink_repo_for`; mirror clone paths aren't managed → allowed. `discover` resolves `..`.
 
+- Default worktree branch is one helper, `Workspace::default_branch`, shared by `edit`, `add-repo --edit`, `apply-template --edit`: display name slugged (lowercase ASCII alnum, other runs → `-`), else workspace name when unset/empty/fails `check_branch`. `edit` checks a kept `worktree_name` first. Root repo stays on `{workspace}`.

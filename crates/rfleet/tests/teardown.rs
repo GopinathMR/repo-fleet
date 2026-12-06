@@ -332,6 +332,50 @@ fn worktree_name_defaults_to_workspace_and_is_saved() {
 }
 
 #[test]
+fn edit_and_add_repo_default_to_the_display_name_as_a_branch() {
+    let fx = Fixture::new();
+    let mut ws = setup(&fx);
+    let reset = |ws: &mut Workspace| {
+        ws.reset_repo(&ws.repo_state("web").unwrap(), Force::No)
+            .unwrap()
+    };
+
+    // Converted to a branch name; unusable slugs fall back to the workspace name.
+    for (display, branch) in [
+        ("Login Fix!", "login-fix"),
+        ("Sol → rfleet", "sol-rfleet"),
+        ("→", "feat"),
+        ("MAIN", "feat"),
+    ] {
+        ws.set_display_name(Some(display)).unwrap();
+        ws.edit("web", None).unwrap();
+        assert_eq!(
+            worktree_name(&ws, "web").as_deref(),
+            Some(branch),
+            "{display}"
+        );
+        reset(&mut ws);
+    }
+
+    ws.set_display_name(Some("Login Fix")).unwrap();
+    ws.edit("web", Some("fix/web")).unwrap();
+    assert_eq!(
+        worktree_name(&ws, "web").as_deref(),
+        Some("fix/web"),
+        "explicit wins"
+    );
+    reset(&mut ws);
+
+    // add-repo --edit (and apply-template --edit, which goes through it) agrees.
+    ws.remove_repo(&ws.repo_state("web").unwrap(), Force::No)
+        .unwrap();
+    ws.add_repo("web", Mode::Edit, None).unwrap();
+    let web = ws.dir().join("web");
+    assert_eq!(git(&web, &["branch", "--show-current"]), "login-fix");
+    assert_eq!(worktree_name(&ws, "web").as_deref(), Some("login-fix"));
+}
+
+#[test]
 fn edit_with_worktree_name_uses_that_branch_through_teardown() {
     let fx = Fixture::new();
     let mut ws = setup(&fx);
